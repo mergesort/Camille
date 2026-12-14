@@ -5,6 +5,9 @@ import {
   TRAILING_PUNCTUATION_REGEX,
 } from '../shared/regex/patterns';
 
+// Brave's clean URL rules are the main source for this list. Check them for updates.
+// https://github.com/brave/adblock-lists/blob/master/brave-lists/clean-urls.json
+//
 // Keep short keys specific to each service. For example, YouTube uses t for playback.
 const SERVICES = [
   {
