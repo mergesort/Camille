@@ -1,12 +1,12 @@
 /**
  * Auto-Responder Implementation
  *
- * Detects trigger phrases like "hey guys" and responds with documentation links.
+ * Suggests inclusive language and removes tracking parameters from shared links.
  */
 
 import { Logger } from '../shared/logging/logger';
 import { Config } from '../shared/config/config';
-import { KVStore } from '../shared/storage/kv-store';
+import { cleanSharedLinks } from './clean-links';
 
 // Define trigger phrases to detect
 const TRIGGER_PATTERNS = [
@@ -33,7 +33,7 @@ export interface AutoResponderResult {
 }
 
 /**
- * Process a message to check if it contains trigger phrases for auto-response
+ * Combine all suggestions for a message in one thread reply.
  */
 export async function processMessageForAutoResponse(
   messageText: string,
@@ -47,29 +47,22 @@ export async function processMessageForAutoResponse(
       userId
     });
     
-    // Default result
-    const result: AutoResponderResult = {
-      shouldRespond: false,
-      response: null
-    };
-    
-    // Check if message contains any trigger phrases
-    const containsTrigger = TRIGGER_PATTERNS.some(pattern => 
-      pattern.test(messageText)
-    );
-    
-    if (!containsTrigger) {
-      return result;
+    const responses: string[] = [];
+    if (TRIGGER_PATTERNS.some(pattern => pattern.test(messageText))) {
+      logger.info('Detected inclusive language trigger in message', { userId });
+      responses.push(INCLUSIVE_LANGUAGE_MESSAGE);
     }
-    
-    // Found a trigger phrase
-    logger.info('Detected inclusive language trigger in message', { userId });
-    
-    // Set the response message
-    result.shouldRespond = true;
-    result.response = INCLUSIVE_LANGUAGE_MESSAGE;
-    
-    return result;
+
+    const links = cleanSharedLinks(messageText);
+    if (links.length > 0) {
+      const targets = links.map(link => `<${link.replace(/&/g, '&amp;')}>`);
+      responses.push(`I removed the known tracking parameters.\n${targets.join('\n')}`);
+    }
+
+    return {
+      shouldRespond: responses.length > 0,
+      response: responses.join('\n\n') || null
+    };
   } catch (error) {
     logger.error(
       'Error processing message for auto-response', 
@@ -82,4 +75,4 @@ export async function processMessageForAutoResponse(
       response: null
     };
   }
-} 
+}

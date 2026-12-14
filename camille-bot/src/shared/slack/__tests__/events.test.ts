@@ -1,0 +1,82 @@
+import { handleSlackEvent } from '../events';
+
+describe('clean link replies', () => {
+  const options = {
+    config: {
+      apiHost: 'https://example.com',
+      slackApiToken: 'test-token',
+      slackBotId: 'U12345678',
+      slackCommunityId: 'T12345678',
+    },
+    logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+    storage: { get: jest.fn().mockResolvedValue(null), set: jest.fn(), delete: jest.fn() },
+  };
+  const message = {
+    type: 'message',
+    user: 'U23456789',
+    channel: 'C12345678',
+    ts: '1712345678.123456',
+    text: '<https://x.com/user/status/1?a=abc>',
+  };
+
+  async function postMessage(overrides = {}) {
+    const request = new Request('https://example.com/slack/events', {
+      method: 'POST',
+      body: JSON.stringify({ event: { ...message, ...overrides } }),
+    });
+    await handleSlackEvent(request, options);
+    expect(options.logger.error).not.toHaveBeenCalled();
+  }
+
+  const fetchMock = jest.fn();
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.spyOn(global, 'fetch').mockImplementation(fetchMock);
+    fetchMock.mockResolvedValue(new Response('{}'));
+  });
+
+  afterEach(() => jest.restoreAllMocks());
+
+  test('starts a thread without previews and continues to track the original link', async () => {
+    await postMessage();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe('https://slack.com/api/chat.postMessage');
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      channel: message.channel,
+      thread_ts: message.ts,
+      text: 'I removed the known tracking parameters.\n<https://x.com/user/status/1>',
+      unfurl_links: false,
+      unfurl_media: false,
+    });
+    expect(options.storage.set).toHaveBeenCalledWith(
+      expect.stringMatching(/^link:/),
+      expect.objectContaining({ url: 'https://x.com/user/status/1?a=abc' }),
+      expect.anything()
+    );
+  });
+
+  test('combines language guidance and distinct links in one existing thread reply', async () => {
+    const thread_ts = '1712345677.123456';
+    await postMessage({
+      thread_ts,
+      text: `Hey guys, ${message.text} ${message.text} <https://youtu.be/abc?si=id&amp;t=30&amp;list=foo|watch>`,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const reply = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(reply.thread_ts).toBe(thread_ts);
+    expect(reply.text).toContain('promote inclusivity');
+    expect(reply.text.split('\n').slice(-2)).toEqual([
+      '<https://x.com/user/status/1>',
+      '<https://youtu.be/abc?t=30&amp;list=foo>',
+    ]);
+  });
+
+  test.each([
+    { bot_id: 'B12345678' },
+    { user: options.config.slackBotId },
+    { text: '<https://x.com/user/status/1>' },
+  ])('does not reply to bots or clean links (%j)', async (overrides) => {
+    await postMessage(overrides);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});

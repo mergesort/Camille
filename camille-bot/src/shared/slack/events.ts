@@ -292,7 +292,8 @@ async function handleMessageEvent(
         text: autoResponderResult.response,
         thread_ts: event.thread_ts || event.ts,
         token: config.slackApiToken,
-        unfurl_links: false  // Prevent links from unfurling
+        unfurl_links: false,
+        unfurl_media: false
       });
       
       logger.debug('Sent auto-response', {
