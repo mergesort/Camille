@@ -349,17 +349,24 @@ async function handleMessageEvent(
     
     // If there's a karma response, send it back to the channel
     if (karmaResult.response) {
-      await sendSlackMessage({
-        channel: event.channel,
-        text: karmaResult.response,
-        ...(event.thread_ts ? { thread_ts: event.thread_ts } : {}), // Only include thread_ts when in a thread
-        token: config.slackApiToken
-      });
-      
-      logger.debug('Sent karma response', {
-        channel: event.channel,
-        responsePreview: karmaResult.response.substring(0, 50)
-      });
+      try {
+        await sendSlackMessage({
+          channel: event.channel,
+          text: karmaResult.response,
+          ...(event.thread_ts ? { thread_ts: event.thread_ts } : {}), // Only include thread_ts when in a thread
+          token: config.slackApiToken
+        });
+
+        logger.debug('Sent karma response', {
+          channel: event.channel,
+          responsePreview: karmaResult.response.substring(0, 50)
+        });
+      } catch (error) {
+        logger.error(
+          'Failed to send karma response',
+          error instanceof Error ? error : new Error(String(error))
+        );
+      }
     }
     
     // If there was a self-karma attempt, add a blob-lol reaction

@@ -215,17 +215,24 @@ export async function processLostHoursMessage(
       const context = extractContextFromMessage(messageText, match);
       const crossPostMessage = formatCrossPostMessage(userId, rawValue, changeValue, context);
 
-      await sendSlackMessage({
-        channel: lostHoursChannelId,
-        text: crossPostMessage,
-        token: config.slackApiToken
-      });
+      try {
+        await sendSlackMessage({
+          channel: lostHoursChannelId,
+          text: crossPostMessage,
+          token: config.slackApiToken
+        });
 
-      logger.info('Cross-posted lost hours context to #lost-hours', {
-        sourceChannel,
-        userId,
-        context: context.substring(0, 100)
-      });
+        logger.info('Cross-posted lost hours context to #lost-hours', {
+          sourceChannel,
+          userId,
+          context: context.substring(0, 100)
+        });
+      } catch (error) {
+        logger.error(
+          'Failed to cross-post lost hours',
+          error instanceof Error ? error : new Error(String(error))
+        );
+      }
     }
 
     // Format success response

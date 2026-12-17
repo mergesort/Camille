@@ -78,6 +78,27 @@ describe('clean link replies', () => {
     );
   });
 
+  test('tracks the original link when Slack rejects the karma reply', async () => {
+    fetchMock.mockImplementation(async (_, request) => {
+      const { text } = JSON.parse(request.body);
+      return text.includes('<@U34567890>')
+        ? new Response('{"ok":false,"error":"ratelimited"}')
+        : new Response('{"ok":true}');
+    });
+
+    await dispatchMessage({ text: `<@U34567890> ++ ${message.text}` });
+
+    expect(options.storage.set).toHaveBeenCalledWith(
+      expect.stringMatching(/^link:/),
+      expect.objectContaining({ url: 'https://x.com/user/status/1?a=abc' }),
+      expect.anything()
+    );
+    expect(options.logger.error).toHaveBeenCalledWith(
+      'Failed to send karma response',
+      expect.objectContaining({ message: expect.stringContaining('ratelimited') })
+    );
+  });
+
   test('combines language guidance and distinct links in one existing thread reply', async () => {
     const thread_ts = '1712345677.123456';
     await postMessage({
