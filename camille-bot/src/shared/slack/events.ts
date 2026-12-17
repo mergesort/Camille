@@ -287,21 +287,23 @@ async function handleMessageEvent(
     
     // If there's an auto-response, send it back as a thread
     if (autoResponderResult.shouldRespond && autoResponderResult.response) {
-      await sendSlackMessage({
-        channel: event.channel,
-        text: autoResponderResult.response,
-        thread_ts: event.thread_ts || event.ts,
-        token: config.slackApiToken,
-        unfurl_links: false,
-        unfurl_media: false
-      });
-      
-      logger.debug('Sent auto-response', {
-        channel: event.channel,
-        responsePreview: autoResponderResult.response.substring(0, 50)
-      });
-      
-      // Continue processing other features even after auto-response
+      try {
+        await sendSlackMessage({
+          channel: event.channel,
+          text: autoResponderResult.response,
+          thread_ts: event.thread_ts || event.ts,
+          token: config.slackApiToken,
+          unfurl_links: false,
+          unfurl_media: false
+        });
+
+        logger.debug('Sent auto-response', {
+          channel: event.channel,
+          responsePreview: autoResponderResult.response.substring(0, 50)
+        });
+      } catch (error) {
+        logger.error('Failed to send auto-response', error instanceof Error ? error : new Error(String(error)));
+      }
     }
 
     // Process for lost-hours tracking

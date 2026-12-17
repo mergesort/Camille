@@ -29,6 +29,20 @@ describe('cleanSharedLinks', () => {
     expect(cleanSharedLinks(`https://${expected}`)).toEqual([]);
   });
 
+  test('ignores fenced links after an unmatched backtick', () => {
+    const text =
+      'Use a ` character\n```\n<https://x.com/u?a=abc>\n```\n<https://youtu.be/abc?si=id>';
+    expect(cleanSharedLinks(text)).toEqual(['https://youtu.be/abc']);
+  });
+
+  test.each([
+    ['https://x.com/search?utm_source=app&q=Swift(UI)', 'Swift(UI)'],
+    ['(https://x.com/search?utm_source=app&q=Swift(UI)).', 'Swift(UI)'],
+    ['https://x.com/search?utm_source=app&q=Swift!', 'Swift!'],
+  ])('preserves query punctuation in %s', (input, query) => {
+    expect(cleanSharedLinks(input)).toEqual([`https://x.com/search?q=${query}`]);
+  });
+
   test('preserves repeated fields, flags, encoding and fragments', () => {
     const input = '<http://X.com/search?q=a%20b&amp;a=1&amp;q=b+c&amp;flag&amp;a=2#results|search>';
     expect(cleanSharedLinks(input)).toEqual(['http://x.com/search?q=a%20b&q=b+c&flag#results']);

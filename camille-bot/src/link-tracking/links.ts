@@ -7,7 +7,7 @@
 import { Logger } from '../shared/logging/logger';
 import { KVStore } from '../shared/storage/kv-store';
 import { storeLink, getLinkData, LinkData, normalizeUrl, LINK_KEY_PREFIX } from './storage';
-import { SLACK_CODE_REGEX, SLACK_FORMATTED_URL_REGEX } from '../shared/regex/patterns';
+import { stripSlackCode, SLACK_FORMATTED_URL_REGEX } from '../shared/regex/patterns';
 import { isBareDomainUrl } from '../shared/links/url-utils';
 
 // Hosts that are allowlisted and shouldn't trigger "previously shared" notifications
@@ -272,7 +272,7 @@ export async function processMessageLinks(
  * Filters out simple bare domains that Slack auto-linkifies but users didn't intend as actual links
  */
 function extractLinks(text: string): string[] {
-  const processedText = text.replace(SLACK_CODE_REGEX, ' ');
+  const processedText = stripSlackCode(text);
   
   // Extract Slack-formatted URLs
   // Slack formats URLs as <URL> or <URL|display text>

@@ -33,8 +33,10 @@ export function createBotCommandRegex(
  */
 export const SLACK_MENTION_REGEX = /<@([A-Z0-9]+)(?:\|[^>]+)?>/g;
 
-/** Match fenced code blocks and inline code in Slack messages. */
-export const SLACK_CODE_REGEX = /```[\s\S]*?```|`[^`]*`/g;
+// Remove fences first so a stray backtick cannot consume the start of a block.
+export function stripSlackCode(text: string): string {
+  return text.replace(/```[\s\S]*?```/g, ' ').replace(/`[^`]*`/g, ' ');
+}
 
 // ============================
 // URL PATTERNS
@@ -46,9 +48,6 @@ export const SLACK_CODE_REGEX = /```[\s\S]*?```|`[^`]*`/g;
  */
 export const MESSAGE_LINK_REGEX =
   /<([^<>|\s]+)(?:\|[^<>]*)?>|(?:^|[\s(["'“‘])((?:https?:\/\/)?[\w.-]+\.[a-z]+[/?][^\s<>|`"]*)/gi;
-
-/** Strip sentence punctuation only from URLs outside Slack link markup. */
-export const TRAILING_PUNCTUATION_REGEX = /[.,;:!?)\]}"'”’]+$/;
 
 /**
  * Slack formatted URL regex pattern

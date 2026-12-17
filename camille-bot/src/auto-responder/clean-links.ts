@@ -1,9 +1,5 @@
 import { isBareDomainUrl } from '../shared/links/url-utils';
-import {
-  MESSAGE_LINK_REGEX,
-  SLACK_CODE_REGEX,
-  TRAILING_PUNCTUATION_REGEX,
-} from '../shared/regex/patterns';
+import { MESSAGE_LINK_REGEX, stripSlackCode } from '../shared/regex/patterns';
 
 // Brave's clean URL rules are the main source for this list. Check them for updates.
 // https://github.com/brave/adblock-lists/blob/master/brave-lists/clean-urls.json
@@ -72,14 +68,23 @@ function cleanLink(target: string): string | null {
   }
 }
 
+// Only remove a closing delimiter when the surrounding prose opened it.
+const CLOSERS: Record<string, string> = { '(': ')', '[': ']', "'": "'", '“': '”', '‘': '’' };
+
+function plainTarget(raw: string, prefix: string): string {
+  const target = raw.replace(/[.,]+$/, '');
+  const closer = CLOSERS[prefix];
+  return closer && target.endsWith(closer) ? target.slice(0, -1) : target;
+}
+
 /** Return distinct cleaned URLs in the order they appear in the message. */
 export function cleanSharedLinks(text: string): string[] {
   if (!text.includes('?')) return [];
 
   const links = new Set<string>();
-  const message = text.replace(SLACK_CODE_REGEX, ' ');
-  for (const [, slack, plain] of message.matchAll(MESSAGE_LINK_REGEX)) {
-    const link = cleanLink(slack ?? plain.replace(TRAILING_PUNCTUATION_REGEX, ''));
+  const message = stripSlackCode(text);
+  for (const [match, slack, plain] of message.matchAll(MESSAGE_LINK_REGEX)) {
+    const link = cleanLink(slack ?? plainTarget(plain, match[0]));
     if (link) links.add(link);
   }
   return [...links];

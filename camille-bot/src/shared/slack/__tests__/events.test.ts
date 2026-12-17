@@ -19,12 +19,16 @@ describe('clean link replies', () => {
     text: '<https://x.com/user/status/1?a=abc>',
   };
 
-  async function postMessage(overrides = {}) {
+  async function dispatchMessage(overrides = {}) {
     const request = new Request('https://example.com/slack/events', {
       method: 'POST',
       body: JSON.stringify({ event: { ...message, ...overrides } }),
     });
     await handleSlackEvent(request, options);
+  }
+
+  async function postMessage(overrides = {}) {
+    await dispatchMessage(overrides);
     expect(options.logger.error).not.toHaveBeenCalled();
   }
 
@@ -48,6 +52,18 @@ describe('clean link replies', () => {
       unfurl_links: false,
       unfurl_media: false,
     });
+    expect(options.storage.set).toHaveBeenCalledWith(
+      expect.stringMatching(/^link:/),
+      expect.objectContaining({ url: 'https://x.com/user/status/1?a=abc' }),
+      expect.anything()
+    );
+  });
+
+  test('tracks the original link even if Slack rate-limits the reply', async () => {
+    fetchMock.mockResolvedValueOnce(new Response('rate limited', { status: 429 }));
+    await dispatchMessage();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(options.logger.error).toHaveBeenCalled();
     expect(options.storage.set).toHaveBeenCalledWith(
       expect.stringMatching(/^link:/),
       expect.objectContaining({ url: 'https://x.com/user/status/1?a=abc' }),
