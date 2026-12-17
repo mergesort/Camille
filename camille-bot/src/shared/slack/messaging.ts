@@ -31,6 +31,7 @@ export async function sendSlackMessage(options: {
   thread_ts?: string;
   token: string;
   unfurl_links?: boolean;
+  unfurl_media?: boolean;
 }): Promise<void> {
   const { channel, text, thread_ts, token, unfurl_links = true } = options;
   
@@ -38,7 +39,8 @@ export async function sendSlackMessage(options: {
     channel,
     text,
     ...(thread_ts ? { thread_ts } : {}),
-    unfurl_links
+    unfurl_links,
+    unfurl_media: options.unfurl_media
   };
   
   const response = await fetch('https://slack.com/api/chat.postMessage', {
@@ -53,6 +55,12 @@ export async function sendSlackMessage(options: {
   if (!response.ok) {
     const errorData = await response.text();
     throw new Error(`Failed to send Slack message: ${errorData}`);
+  }
+
+  const data = (await response.json()) as { ok: boolean; error?: string; needed?: string };
+  checkForMissingScopeError(data, 'sending a message', 'chat:write');
+  if (data.ok !== true) {
+    throw new Error(`Failed to send Slack message: ${data.error || 'Unknown Slack error'}`);
   }
 }
 

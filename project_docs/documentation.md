@@ -13,7 +13,7 @@ camille-bot/
 │   ├── karma/            # Karma tracking functionality
 │   ├── link-tracking/    # Link tracking functionality
 │   ├── help/             # Help command implementation
-│   ├── autoresponders/   # Automatic response functionality
+│   ├── auto-responder/   # Automatic response functionality
 │   ├── shared/           # Shared utilities
 │   │   ├── config/       # Configuration management
 │   │   ├── logging/      # Logging infrastructure
@@ -75,6 +75,27 @@ Provides automatic responses and content moderation for common messages and patt
   - Monitors messages in real-time for moderation patterns
   - Provides immediate, constructive feedback
   - Maintains a positive community atmosphere
+
+#### Clean links
+Camille posts one thread reply with the links that she can clean. She lists each cleaned link once.
+The original message stays in place. Camille skips code examples and links without known tracking parameters.
+
+| Service | Examples of parameters that Camille removes |
+| --- | --- |
+| X, Twitter, fxtwitter, vxtwitter | `a`, `s`, `t`, `ref_src` |
+| Instagram | `igsh`, `igshid`, `igsi`, `stkn` |
+| YouTube and YouTube Music | `si`, `is`, `feature` |
+| Threads | `xmt`, `igshid` |
+| Spotify | `si` |
+| Facebook | `mibextid`, `rdid` |
+| Reddit | `share_id`, `ref_source` |
+| LinkedIn | `trk`, `trackingId` |
+| TikTok | `_t`, `_r`, `share_iid` |
+
+On these services, Camille also removes `utm_*` parameters and known click IDs such as `fbclid`.
+She keeps the original site, the path, and other parameters.
+For example, `https://youtu.be/abc?si=xyz&t=45` becomes `https://youtu.be/abc?t=45`.
+The video still starts at 45 seconds.
 
 ### Help System
 Provides command guidance to users:

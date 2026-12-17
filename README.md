@@ -18,6 +18,7 @@ Camille is an extensible Slack bot designed to enhance community management and 
 
 ### 🤝 Community Management
 - Automatic responses to common phrases
+- Thread replies with tracking parameters removed from [supported links](./project_docs/documentation.md#clean-links)
 - Real-time message monitoring
 
 ### ⏰ Lost Hours Tracking

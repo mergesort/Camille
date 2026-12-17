@@ -7,7 +7,7 @@
 import { Logger } from '../shared/logging/logger';
 import { KVStore } from '../shared/storage/kv-store';
 import { storeLink, getLinkData, LinkData, normalizeUrl, LINK_KEY_PREFIX } from './storage';
-import { SLACK_FORMATTED_URL_REGEX } from '../shared/regex/patterns';
+import { stripSlackCode, SLACK_FORMATTED_URL_REGEX } from '../shared/regex/patterns';
 import { isBareDomainUrl } from '../shared/links/url-utils';
 
 // Hosts that are allowlisted and shouldn't trigger "previously shared" notifications
@@ -272,27 +272,7 @@ export async function processMessageLinks(
  * Filters out simple bare domains that Slack auto-linkifies but users didn't intend as actual links
  */
 function extractLinks(text: string): string[] {
-  // First, identify code blocks and create a version of the text with URLs in code blocks removed
-  // This will preserve the original text structure for regex matching, but prevent URLs in code blocks from being extracted
-  
-  // Handle multi-line code blocks (```code```)
-  let processedText = text;
-  const multiLineCodeBlockRegex = /```[\s\S]*?```/g;
-  const multiLineCodeBlocks = processedText.match(multiLineCodeBlockRegex) || [];
-  
-  multiLineCodeBlocks.forEach(block => {
-    // Replace the content of the code block with spaces to maintain string length and positions
-    processedText = processedText.replace(block, ' '.repeat(block.length));
-  });
-  
-  // Handle inline code blocks (`code`)
-  const inlineCodeBlockRegex = /`[^`]*?`/g;
-  const inlineCodeBlocks = processedText.match(inlineCodeBlockRegex) || [];
-  
-  inlineCodeBlocks.forEach(block => {
-    // Replace the content of the code block with spaces to maintain string length and positions
-    processedText = processedText.replace(block, ' '.repeat(block.length));
-  });
+  const processedText = stripSlackCode(text);
   
   // Extract Slack-formatted URLs
   // Slack formats URLs as <URL> or <URL|display text>

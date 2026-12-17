@@ -325,6 +325,26 @@ describe('Lost Hours Processing', () => {
     expect(sentMessage).toContain('3');
   });
 
+  test('confirms the saved hours when the context cross-post fails', async () => {
+    mockedGetSlackChannelInfo.mockResolvedValueOnce({
+      topic: 'Bugs you lost hours on, and how you solved them. Cumulatively, 100 hours lost since June 29, 2017'
+    });
+    mockedUpdateSlackChannelTopic.mockResolvedValueOnce(undefined);
+    mockedUpdateSlackChannelDescription.mockResolvedValueOnce(undefined);
+    const error = new Error('not_in_channel');
+    mockedSendSlackMessage.mockRejectedValueOnce(error);
+
+    const result = await processLostHoursMessage(
+      '<#C12345678|lost-hours> += 5', 'U12345', OTHER_CHANNEL_ID, mockLogger, mockConfig
+    );
+
+    expect(mockedUpdateSlackChannelTopic).toHaveBeenCalledTimes(1);
+    expect(mockedUpdateSlackChannelDescription).toHaveBeenCalledTimes(1);
+    expect(result.status).toBe('success');
+    expect(result.response).toContain('100 → 105');
+    expect(mockLogger.error).toHaveBeenCalledWith(expect.any(String), error);
+  });
+
   test('should NOT cross-post when posting from #lost-hours channel itself', async () => {
     const message = '<#C12345678|lost-hours> += 5 debugging something';
     const userId = 'U12345';

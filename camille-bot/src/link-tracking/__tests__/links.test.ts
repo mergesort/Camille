@@ -458,6 +458,17 @@ describe('Link Tracking', () => {
         expect(result.linksFound).toHaveLength(0);
       });
       
+      test('ignores fenced links after an unmatched backtick', async () => {
+        const result = await processMessageLinks({
+          text: 'Use a ` character\n```\n<https://github.com/mergesort/Camille>\n```',
+          ts: '123456789.123456',
+          channel: 'C12345',
+          user: 'U12345'
+        }, mockKVStore, mockLogger);
+
+        expect(result.linksFound).toEqual([]);
+      });
+
       test('should still extract URLs outside of code blocks', async () => {
         const message = {
           text: 'Check the docs at <https://github.com/mergesort/Camille> and here\'s some example code: `let url = "<https://example.com/docs>"`',

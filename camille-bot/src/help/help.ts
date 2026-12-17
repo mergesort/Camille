@@ -66,6 +66,7 @@ function formatHelpMessage(): string {
 *Autoresponders*
 • When you say "hello" or similar greetings to @camille, she'll respond with a friendly greeting and wave
 • When someone uses "hey guys" or similar phrases, Camille will kindly suggest more inclusive alternatives
+• Camille replies in the thread with clean links when she finds tracking parameters on X, Instagram, and other supported services
 
 *Lost Hours Tracking*
 • \`#lost-hours +N\` - Add N hours to the lost hours counter
