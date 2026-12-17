@@ -56,6 +56,12 @@ export async function sendSlackMessage(options: {
     const errorData = await response.text();
     throw new Error(`Failed to send Slack message: ${errorData}`);
   }
+
+  const data = (await response.json()) as { ok: boolean; error?: string; needed?: string };
+  checkForMissingScopeError(data, 'sending a message', 'chat:write');
+  if (data.ok !== true) {
+    throw new Error(`Failed to send Slack message: ${data.error || 'Unknown Slack error'}`);
+  }
 }
 
 /**

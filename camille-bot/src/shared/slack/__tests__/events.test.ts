@@ -36,7 +36,7 @@ describe('clean link replies', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     jest.spyOn(global, 'fetch').mockImplementation(fetchMock);
-    fetchMock.mockResolvedValue(new Response('{}'));
+    fetchMock.mockResolvedValue(new Response('{"ok":true}'));
   });
 
   afterEach(() => jest.restoreAllMocks());
@@ -59,11 +59,18 @@ describe('clean link replies', () => {
     );
   });
 
-  test('tracks the original link even if Slack rate-limits the reply', async () => {
-    fetchMock.mockResolvedValueOnce(new Response('rate limited', { status: 429 }));
+  test.each([
+    ['rate limited', new Response('rate limited', { status: 429 })],
+    ['not_in_channel', new Response('{"ok":false,"error":"not_in_channel"}')],
+  ])('logs %s and still tracks the original link', async (reason, response) => {
+    fetchMock.mockResolvedValueOnce(response);
     await dispatchMessage();
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(options.logger.error).toHaveBeenCalled();
+    expect(options.logger.error).toHaveBeenCalledWith(
+      'Failed to send auto-response',
+      expect.objectContaining({ message: expect.stringContaining(reason) })
+    );
+    expect(options.logger.debug).not.toHaveBeenCalledWith('Sent auto-response', expect.anything());
     expect(options.storage.set).toHaveBeenCalledWith(
       expect.stringMatching(/^link:/),
       expect.objectContaining({ url: 'https://x.com/user/status/1?a=abc' }),

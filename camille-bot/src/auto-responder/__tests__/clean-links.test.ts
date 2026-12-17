@@ -39,8 +39,16 @@ describe('cleanSharedLinks', () => {
     ['https://x.com/search?utm_source=app&q=Swift(UI)', 'Swift(UI)'],
     ['(https://x.com/search?utm_source=app&q=Swift(UI)).', 'Swift(UI)'],
     ['https://x.com/search?utm_source=app&q=Swift!', 'Swift!'],
+    ['https://x.com/search?utm_source=app&q=Dr.', 'Dr.'],
+    ['https://x.com/search?utm_source=app&q=1,2,', '1,2,'],
   ])('preserves query punctuation in %s', (input, query) => {
     expect(cleanSharedLinks(input)).toEqual([`https://x.com/search?q=${query}`]);
+  });
+
+  test('excludes sentence punctuation outside a wrapped link', () => {
+    expect(cleanSharedLinks('Watch (https://youtu.be/abc?si=id&t=45)!')).toEqual([
+      'https://youtu.be/abc?t=45',
+    ]);
   });
 
   test('preserves repeated fields, flags, encoding and fragments', () => {

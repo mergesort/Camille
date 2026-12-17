@@ -72,9 +72,14 @@ function cleanLink(target: string): string | null {
 const CLOSERS: Record<string, string> = { '(': ')', '[': ']', "'": "'", '“': '”', '‘': '’' };
 
 function plainTarget(raw: string, prefix: string): string {
-  const target = raw.replace(/[.,]+$/, '');
   const closer = CLOSERS[prefix];
-  return closer && target.endsWith(closer) ? target.slice(0, -1) : target;
+  if (closer) {
+    const end = raw.lastIndexOf(closer);
+    if (end >= 0 && /^[.,!?;:]*$/.test(raw.slice(end + 1))) return raw.slice(0, end);
+  }
+
+  // A period or comma can be part of a search term, but not a playback timestamp.
+  return raw.replace(/([?&]t=\d+[hms]?)[.,]+$/i, '$1');
 }
 
 /** Return distinct cleaned URLs in the order they appear in the message. */
