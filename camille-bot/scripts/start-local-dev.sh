@@ -1,45 +1,31 @@
-#!/bin/bash
+#!/usr/bin/env bash
 
-# Check if ngrok is installed
-if ! command -v ngrok &> /dev/null; then
-    echo "ngrok is not installed. Please install it from https://ngrok.com/download"
-    exit 1
+set -euo pipefail
+
+if ! command -v ngrok >/dev/null 2>&1; then
+  echo "Install the native ngrok CLI from https://ngrok.com/download before running this command."
+  exit 1
 fi
 
-# Start ngrok in the background
-echo "Starting ngrok..."
-ngrok http 8787 > /dev/null &
-NGROK_PID=$!
+ngrok http 8787 >/dev/null &
+ngrok_pid=$!
+trap 'kill "$ngrok_pid" 2>/dev/null || true' EXIT INT TERM
 
-# Give ngrok a moment to start
-sleep 2
+ngrok_url=""
+for _ in {1..20}; do
+  ngrok_url=$(curl --fail --silent http://localhost:4040/api/tunnels \
+    | sed -n 's/.*"public_url":"\(https:[^"]*\)".*/\1/p' \
+    | head -n 1) || true
+  if [[ -n "$ngrok_url" ]]; then
+    break
+  fi
+  sleep 0.25
+done
 
-# Get the ngrok URL
-NGROK_URL=$(curl -s http://localhost:4040/api/tunnels | grep -o '"public_url":"[^"]*' | grep -o 'https://[^"]*')
-
-if [ -z "$NGROK_URL" ]; then
-    echo "Failed to get ngrok URL"
-    kill $NGROK_PID
-    exit 1
+if [[ -z "$ngrok_url" ]]; then
+  echo "ngrok did not expose a tunnel within five seconds."
+  exit 1
 fi
 
-echo "ngrok URL: $NGROK_URL"
-
-# Update wrangler.dev.toml with the ngrok URL - using a more flexible pattern
-# This will replace any URL after API_HOST = " with the new ngrok URL
-if [[ "$OSTYPE" == "darwin"* ]]; then
-    # macOS (BSD) sed requires an empty string with -i
-    sed -i '' -E "s|(API_HOST = \")[^\"]+(\")|\1$NGROK_URL\2|" wrangler.dev.toml
-else
-    # Linux/GNU sed works with -i directly
-    sed -i -E "s|(API_HOST = \")[^\"]+(\")|\1$NGROK_URL\2|" wrangler.dev.toml
-fi
-
-echo "Updated wrangler.dev.toml with ngrok URL: $NGROK_URL"
-echo "Starting local development server..."
-
-# Start the wrangler dev server
-npm run start-local
-
-# Cleanup
-kill $NGROK_PID 
+echo "Slack event URL: ${ngrok_url}/slack/events"
+pnpm dev

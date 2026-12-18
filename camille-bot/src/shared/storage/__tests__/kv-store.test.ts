@@ -20,7 +20,7 @@ describe('CloudflareKVStore', () => {
     (mockKV.get as jest.Mock).mockResolvedValue(mockData);
 
     const result = await kvStore.get<{ test: string }>('testKey');
-    
+
     expect(mockKV.get).toHaveBeenCalledWith('testKey', 'json');
     expect(result).toEqual(mockData);
   });
@@ -28,13 +28,13 @@ describe('CloudflareKVStore', () => {
   test('set should stringify and store data', async () => {
     const testData = { test: 'value' };
     await kvStore.set('testKey', testData);
-    
+
     expect(mockKV.put).toHaveBeenCalledWith('testKey', JSON.stringify(testData), undefined);
   });
 
   test('delete should remove data', async () => {
     await kvStore.delete('testKey');
-    
+
     expect(mockKV.delete).toHaveBeenCalledWith('testKey');
   });
-}); 
+});

@@ -21,10 +21,10 @@ camille-bot/
 │   │   └── storage/      # Data persistence
 │   └── __tests__/        # Top-level tests
 ├── scripts/              # Development scripts
-├── project_docs/         # Project documentation
-├── tsconfig.json         # TypeScript configuration
-├── wrangler.toml         # Cloudflare Workers configuration
-└── wrangler.dev.toml     # Development configuration
+├── tsconfig.json         # Worker configuration for TypeScript
+├── tsconfig.test.json    # Jest types and test sources
+└── wrangler.jsonc        # Worker bindings and runtime settings
+
 ```
 
 ### Technology Stack
@@ -155,38 +155,9 @@ The following environment variables are required:
 - `SLACK_COMMUNITY_ID`: Slack workspace ID
 - `SLACK_SIGNING_SECRET`: Slack signing secret for request verification
 
-## Development & Testing
+## Development and testing
 
-### Local Development
-For local development and testing with real Slack events, we provide tools to set up a local environment:
-
-```bash
-# Start local development with ngrok
-npm run dev-local
-```
-
-These scripts handle:
-- Creating a development KV namespace
-- Setting up ngrok to create a public URL for your local server
-- Configuring the proper environment for local testing
-
-See the [Local Testing Guide](./local_testing.md) for detailed instructions.
-
-### Running Tests
-Camille Bot includes a comprehensive test suite:
-
-```bash
-# Run all tests
-npm test
-
-# Run specific test suites
-npm test -- --testPathPattern=link-tracking
-npm test -- --testPathPattern=karma
-```
-
-### Deployment
-
-Pull requests and merges validate the Worker. Only an authorized manual run on main can publish it. Follow the [release guide](./cloudflare_deployment.md).
+Follow the [workspace instructions](../README.md#getting-started), [Slack testing guide](local_testing.md) and [release procedure](cloudflare_deployment.md).
 
 ## Security Considerations
 - Slack request signatures are verified to prevent spoofing

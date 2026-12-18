@@ -4,8 +4,8 @@ This guide will walk you through setting up and testing the Camille Bot locally.
 
 ## Prerequisites
 
-- Node.js (latest LTS version)
-- npm
+- Complete the [workspace setup](../README.md#getting-started) with Node 24 and pnpm.
+
 - [ngrok](https://ngrok.com/) installed (for exposing local server to Slack)
 - A Slack workspace where you have permission to create apps
 
@@ -37,15 +37,7 @@ This guide will walk you through setting up and testing the Camille Bot locally.
 
 ## Step 2: Configure Local Environment
 
-Copy `camille-bot/.dev.vars.example` to `camille-bot/.dev.vars` and fill in your test workspace settings. Keep the template free of credentials.
-
-```
-API_HOST="your-ngrok-url-will-be-set-automatically"
-LOST_HOURS_CHANNEL_ID="C12345678"  # Optional: Channel ID for lost-hours tracking feature
-SLACK_API_TOKEN="xoxb-your-bot-token"
-SLACK_COMMUNITY_ID="your-slack-workspace-id"
-SLACK_SIGNING_SECRET="your-signing-secret"
-```
+Copy `camille-bot/.dev.vars.example` to `camille-bot/.dev.vars`. Fill in the test bot token, signing secret and bot user ID. The lost-hours channel is optional. Add `SLACK_COMMUNITY_ID` and `API_HOST` for your test workspace to override the tracked values. Keep this file private.
 
 ### Getting Your Slack Community ID
 
@@ -80,64 +72,11 @@ The Signing Secret is used to verify that requests are coming from Slack:
 4. Look for "Signing Secret" and click "Show" to reveal it
 5. Copy this secret and paste it into your `.dev.vars` file as the `SLACK_SIGNING_SECRET` value
 
-## Step 3: Set Up Development Configuration
+## Step 3. Start the local Worker
 
-We provide a simplified approach for local development that handles the KV namespace creation and ngrok setup automatically.
+Run `pnpm dev` from the repository root. Wrangler uses local KV without creating a remote namespace. To expose the Worker to Slack, stop the local server and run `pnpm dev-local` with an authenticated ngrok CLI. The script starts a tunnel on port 8787, prints the event URL, then starts Wrangler. It leaves local configuration unchanged.
 
-### Automated Setup (Recommended)
-
-We've added script commands to streamline the local development process:
-
-To start local development with ngrok:
-   ```bash
-   npm run dev-local
-   ```
-   This script:
-   - Starts ngrok to create a tunnel to your local server
-   - Automatically updates the development configuration with the ngrok URL
-   - Starts the local development server using Wrangler
-   - The script will output the ngrok URL that you'll need to configure Slack
-
-### Manual Setup (Alternative)
-
-If you prefer a manual approach:
-
-1. First, create a development KV namespace:
-   ```bash
-   npx wrangler kv:namespace create "camille_dev_kv" --preview
-   ```
-   Note the ID and preview_id values from the output.
-
-2. Update `wrangler.dev.toml` with these values:
-   ```toml
-   name = "camille-bot-dev"
-   main = "src/index.ts"
-   compatibility_date = "2024-09-23"
-   compatibility_flags = ["nodejs_compat"]
-
-   [vars]
-   SLACK_COMMUNITY_ID = "your-slack-workspace-id"
-   API_HOST = "your-ngrok-url"
-
-   [[kv_namespaces]]
-   binding = "kv"
-   id = "your-kv-namespace-id"
-   preview_id = "your-preview-id"
-   ```
-
-3. Start ngrok in a separate terminal:
-   ```bash
-   ngrok http 8787
-   ```
-
-4. Copy the ngrok URL (e.g., `https://a1b2c3d4.ngrok.io`)
-
-5. Update the `API_HOST` in your `wrangler.dev.toml` file
-
-6. Start the local server:
-   ```bash
-   npm run start-local
-   ```
+Use a disposable test workspace. The current handler does not reject every missing-signature case. Keep the tunnel private to your test where possible and stop it immediately after testing.
 
 ## Step 4: Enable Event Subscriptions
 
@@ -202,64 +141,4 @@ As you implement each feature module, you can test them individually:
   - Try restarting your development server and ngrok
   - If using the default implementation, ensure the handleSlackEvent function is being called
 
-## Next Steps
-
-Once you've verified local functionality, you can proceed to production deployment as outlined in the `cloudflare_deployment.md` guide. 
-
-## Running Tests
-
-Camille Bot includes a comprehensive test suite to ensure proper functionality. Tests are built using Jest and can be run using npm commands.
-
-### Running All Tests
-
-To run all tests:
-
-```bash
-npm test
-```
-
-This will execute all test suites defined in the project.
-
-### Running Specific Test Suites
-
-To run tests for specific modules (for faster development feedback), use the `--testPathPattern` flag:
-
-```bash
-# Run only link tracking tests
-npm test -- --testPathPattern=link-tracking
-
-# Run only karma tests
-npm test -- --testPathPattern=karma
-
-# Run only help system tests
-npm test -- --testPathPattern=help
-```
-
-### Test File Organization
-
-Test files are organized in `__tests__` directories within each feature module:
-
-- `src/link-tracking/__tests__/` - Tests for link tracking functionality
-- `src/karma/__tests__/` - Tests for karma system
-- `src/help/__tests__/` - Tests for help commands
-
-### Best Practices
-
-1. Run the specific test suite for the feature you're working on during development
-2. Run the complete test suite before deploying to production
-3. Add new tests when implementing new features or fixing bugs
-4. Ensure all tests pass before submitting changes
-
-### Debugging Tests
-
-For detailed test output, add the `--verbose` flag:
-
-```bash
-npm test -- --verbose
-```
-
-To watch files for changes and automatically re-run tests:
-
-```bash
-npm test -- --watch
-``` 
+See [contributor commands](../README.md#contributing) for Jest and local verification. Production changes follow the [release guide](cloudflare_deployment.md).

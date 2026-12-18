@@ -4,8 +4,7 @@
  * Common functions for interacting with Slack
  */
 
-import { Config } from '../config/config';
-import { Logger } from '../logging/logger';
+import { Buffer } from 'node:buffer';
 import * as crypto from 'node:crypto';
 
 export interface SlackApiClient {
@@ -29,19 +28,19 @@ export function createSlackClient(token: string): SlackApiClient {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json; charset=utf-8',
-          'Authorization': `Bearer ${token}`
+          Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify(params)
+        body: JSON.stringify(params),
       });
-      
+
       return await response.json();
-    }
+    },
   };
 }
 
 /**
  * Verifies that a request is coming from Slack
- * 
+ *
  * Implements Slack's request signing process:
  * https://api.slack.com/authentication/verifying-requests-from-slack
  */
@@ -49,7 +48,7 @@ export function verifySlackSignature(
   signature: string,
   timestamp: string,
   body: string,
-  signingSecret: string
+  signingSecret: string,
 ): boolean {
   // Check for required parameters
   if (!signature || !timestamp || !signingSecret) {
@@ -70,8 +69,5 @@ export function verifySlackSignature(
   const computedSignature = `v0=${hmac.update(baseString).digest('hex')}`;
 
   // Compare signatures using a constant-time comparison to prevent timing attacks
-  return crypto.timingSafeEqual(
-    Buffer.from(computedSignature),
-    Buffer.from(signature)
-  );
-} 
+  return crypto.timingSafeEqual(Buffer.from(computedSignature), Buffer.from(signature));
+}

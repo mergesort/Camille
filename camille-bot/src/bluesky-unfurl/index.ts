@@ -6,4 +6,4 @@
 
 export { isBlueskyUrl, fetchBlueskyPost, extractQuote } from './bluesky';
 export type { ExtractedQuote } from './bluesky';
-export { formatUnfurl, SlackUnfurlAttachment } from './unfurl';
+export { formatUnfurl, type SlackUnfurlAttachment } from './unfurl';

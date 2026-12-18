@@ -1,6 +1,6 @@
 /**
  * Slack API Types
- * 
+ *
  * Common types for Slack API responses and data structures
  */
 
@@ -9,13 +9,14 @@ export interface SlackApiResponse {
   error?: string;
 }
 
-export type SlackResponse<T = {}> = SlackApiResponse & T & {
-  warning?: string;
-  response_metadata?: {
-    next_cursor: string;
-    warnings?: string[];
+export type SlackResponse<T = {}> = SlackApiResponse &
+  T & {
+    warning?: string;
+    response_metadata?: {
+      next_cursor: string;
+      warnings?: string[];
+    };
   };
-}
 
 export interface SlackUser {
   id: string;
@@ -79,4 +80,4 @@ export interface SlackLinkSharedEvent {
 export interface SlackLink {
   domain: string;
   url: string;
-} 
+}

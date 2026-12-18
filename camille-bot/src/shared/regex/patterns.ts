@@ -14,7 +14,7 @@
 export function createBotCommandRegex(
   botId: string | undefined,
   command: string,
-  captureContent = false
+  captureContent = false,
 ): RegExp {
   const pattern = botId
     ? `^<@${botId}(?:\\|[^>]+)?>\\s+${command}${captureContent ? '(?:\\s+(.*))?$' : '$'}`
@@ -55,7 +55,7 @@ export const MESSAGE_LINK_REGEX =
  * This is the preferred pattern for link detection in Slack messages
  */
 export const SLACK_FORMATTED_URL_REGEX =
-  /<((?:https?:\/\/)?(?:www\.)?[-a-zA-Z0-9@:%._\+~#=]{1,256}\.[a-zA-Z0-9()]{1,63}\b(?:[-a-zA-Z0-9()@:%_\+.~#?&//=]*))[^>]*>/gi;
+  /<((?:https?:\/\/)?(?:www\.)?[-a-zA-Z0-9@:%._+~#=]{1,256}\.[a-zA-Z0-9()]{1,63}\b(?:[-a-zA-Z0-9()@:%_+.~#?&//=]*))[^>]*>/gi;
 
 /**
  * Comprehensive URL regex pattern
@@ -64,7 +64,7 @@ export const SLACK_FORMATTED_URL_REGEX =
  * This is the preferred pattern for all URL matching in the codebase
  */
 export const EXTENDED_URL_REGEX =
-  /(?:https?:\/\/)?(?:www\.)?[-a-zA-Z0-9@:%._\+~#=]{1,256}\.[a-zA-Z0-9()]{1,63}\b(?:[-a-zA-Z0-9()@:%_\+.~#?&//=]*)/gi;
+  /(?:https?:\/\/)?(?:www\.)?[-a-zA-Z0-9@:%._+~#=]{1,256}\.[a-zA-Z0-9()]{1,63}\b(?:[-a-zA-Z0-9()@:%_+.~#?&//=]*)/gi;
 
 // ============================
 // KARMA PATTERNS
