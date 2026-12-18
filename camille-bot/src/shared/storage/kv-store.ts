@@ -33,4 +33,4 @@ export class CloudflareKVStore implements KVStore {
   async delete(key: string): Promise<void> {
     await this.kv.delete(key);
   }
-} 
+}

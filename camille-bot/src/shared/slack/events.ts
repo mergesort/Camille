@@ -4,9 +4,9 @@
  * Handles incoming Slack events and routes them to the appropriate feature modules
  */
 
-import { Logger } from '../logging/logger';
-import { Config } from '../config/config';
-import { KVStore } from '../storage/kv-store';
+import type { Logger } from '../logging/logger';
+import type { Config } from '../config/config';
+import type { KVStore } from '../storage/kv-store';
 import { verifySlackSignature } from './utils';
 import { processKarmaMessage } from '../../karma';
 import { processMessageLinks, processMessageDeletion } from '../../link-tracking';
@@ -14,9 +14,14 @@ import { processHelpCommand } from '../../help';
 import { processGreeting } from '../../greetings';
 import { processMessageForAutoResponse } from '../../auto-responder/auto-responder';
 import { processLostHoursMessage } from '../../lost-hours';
-import { sendSlackMessage, sendSlackEphemeralMessage, addSlackReaction, sendSlackUnfurl } from './messaging';
+import {
+  sendSlackMessage,
+  sendSlackEphemeralMessage,
+  addSlackReaction,
+  sendSlackUnfurl,
+} from './messaging';
 import { isBlueskyUrl, fetchBlueskyPost, formatUnfurl } from '../../bluesky-unfurl';
-import { SlackLinkSharedEvent } from './types';
+import type { SlackLinkSharedEvent } from './types';
 
 export interface SlackEventHandlerOptions {
   logger: Logger;
@@ -27,79 +32,73 @@ export interface SlackEventHandlerOptions {
 export async function handleSlackEvent(
   request: Request,
   options: SlackEventHandlerOptions,
-  ctx?: ExecutionContext
+  ctx?: ExecutionContext,
 ): Promise<Response> {
-  const { logger, config, storage } = options;
-  
+  const { logger, config } = options;
+
   try {
     // Get headers for signature verification
     const slackSignature = request.headers.get('x-slack-signature');
     const slackTimestamp = request.headers.get('x-slack-request-timestamp');
     const slackRetryNum = request.headers.get('x-slack-retry-num');
     const slackRetryReason = request.headers.get('x-slack-retry-reason');
-    
+
     // Read request body as text
     const bodyText = await request.text();
-    
+
     // Log receipt of request
-    logger.info("Received Slack request", { 
+    logger.info('Received Slack request', {
       bodyPreview: bodyText.substring(0, 200),
       headers: {
         signature: slackSignature ? '✓' : '✗',
         timestamp: slackTimestamp,
         retryNum: slackRetryNum,
-        retryReason: slackRetryReason
-      }
+        retryReason: slackRetryReason,
+      },
     });
-    
+
     // Verify the request is from Slack
     if (
-      config.slackSigningSecret && 
-      slackSignature && 
-      slackTimestamp && 
-      !verifySlackSignature(
-        slackSignature,
-        slackTimestamp,
-        bodyText,
-        config.slackSigningSecret
-      )
+      config.slackSigningSecret &&
+      slackSignature &&
+      slackTimestamp &&
+      !verifySlackSignature(slackSignature, slackTimestamp, bodyText, config.slackSigningSecret)
     ) {
-      logger.warn("Failed Slack signature verification", {
-        timestamp: slackTimestamp
+      logger.warn('Failed Slack signature verification', {
+        timestamp: slackTimestamp,
       });
-      
+
       return new Response('Invalid signature', { status: 401 });
     }
-    
+
     // Parse JSON
     const body = JSON.parse(bodyText);
-    
+
     // Handle URL verification challenge
     if (body.type === 'url_verification') {
-      logger.info("Handling URL verification challenge", {
-        challenge: body.challenge
+      logger.info('Handling URL verification challenge', {
+        challenge: body.challenge,
       });
-      
+
       // Return challenge response
-      return new Response(
-        JSON.stringify({ challenge: body.challenge }),
-        { headers: { 'Content-Type': 'application/json' } }
-      );
+      return new Response(JSON.stringify({ challenge: body.challenge }), {
+        headers: { 'Content-Type': 'application/json' },
+      });
     }
-    
+
     // For other events, log and acknowledge
-    logger.info("Received Slack event", {
-      type: body.event?.type || "unknown",
+    logger.info('Received Slack event', {
+      type: body.event?.type || 'unknown',
       team: body.team_id,
       eventId: body.event_id,
       timestamp: body.event_time,
       retryNum: slackRetryNum,
-      retryReason: slackRetryReason
+      retryReason: slackRetryReason,
     });
 
     const processing = processSlackEvent(body, options, {
       retryNum: slackRetryNum,
-      retryReason: slackRetryReason
+      retryReason: slackRetryReason,
     });
 
     if (ctx) {
@@ -108,27 +107,27 @@ export async function handleSlackEvent(
         team: body.team_id,
         type: body.event?.type || 'unknown',
         retryNum: slackRetryNum,
-        retryReason: slackRetryReason
+        retryReason: slackRetryReason,
       });
       ctx.waitUntil(processing);
-      return new Response("Event received", {
-        headers: { 'Content-Type': 'text/plain' }
+      return new Response('Event received', {
+        headers: { 'Content-Type': 'text/plain' },
       });
     }
 
     await processing;
-    return new Response("Event received", {
-      headers: { 'Content-Type': 'text/plain' }
+    return new Response('Event received', {
+      headers: { 'Content-Type': 'text/plain' },
     });
   } catch (error: unknown) {
     logger.error(
-      "Error in Slack event handler", 
-      error instanceof Error ? error : new Error(String(error))
+      'Error in Slack event handler',
+      error instanceof Error ? error : new Error(String(error)),
     );
-    
+
     return new Response(`Error: ${error instanceof Error ? error.message : String(error)}`, {
       status: 500,
-      headers: { 'Content-Type': 'text/plain' }
+      headers: { 'Content-Type': 'text/plain' },
     });
   }
 }
@@ -136,7 +135,7 @@ export async function handleSlackEvent(
 async function processSlackEvent(
   body: any,
   options: SlackEventHandlerOptions,
-  metadata: { retryNum: string | null; retryReason: string | null }
+  metadata: { retryNum: string | null; retryReason: string | null },
 ): Promise<void> {
   const { logger } = options;
 
@@ -151,7 +150,7 @@ async function processSlackEvent(
     eventType: body?.event?.type,
     eventSubtype: body?.event?.subtype,
     retryNum: metadata.retryNum,
-    retryReason: metadata.retryReason
+    retryReason: metadata.retryReason,
   });
 
   try {
@@ -173,7 +172,7 @@ async function processSlackEvent(
     logger.debug('Finished Slack event processing', {
       eventId,
       teamId,
-      durationMs: Date.now() - startTimeMs
+      durationMs: Date.now() - startTimeMs,
     });
   }
 }
@@ -181,12 +180,9 @@ async function processSlackEvent(
 /**
  * Handle a message event from Slack
  */
-async function handleMessageEvent(
-  event: any,
-  options: SlackEventHandlerOptions
-): Promise<void> {
+async function handleMessageEvent(event: any, options: SlackEventHandlerOptions): Promise<void> {
   const { logger, storage, config } = options;
-  
+
   // Skip processing if no text
   if (!event.text) {
     return;
@@ -201,90 +197,80 @@ async function handleMessageEvent(
   if (config.slackBotId && event.user === config.slackBotId) {
     return;
   }
-  
+
   try {
     // Ensure the API token exists for sending messages
     if (!config.slackApiToken) {
       logger.error('Cannot process message: API token is missing');
       return;
     }
-    
+
     // Process for help command
-    const helpResult = await processHelpCommand(
-      event.text,
-      storage,
-      logger,
-      config
-    );
-    
+    const helpResult = await processHelpCommand(event.text, storage, logger, config);
+
     // If there's a help response, send it back to the channel
     if (helpResult.response) {
       await sendSlackEphemeralMessage({
         channel: event.channel,
         text: helpResult.response,
         user: event.user,
-        token: config.slackApiToken
+        token: config.slackApiToken,
       });
-      
+
       logger.debug('Sent ephemeral help response', {
         channel: event.channel,
         user: event.user,
-        responsePreview: helpResult.response.substring(0, 50)
+        responsePreview: helpResult.response.substring(0, 50),
       });
-      
+
       // If help was processed, don't process other commands
       return;
     }
-    
+
     // Process for greetings
-    const greetingResult = await processGreeting(
-      event.text,
-      event.user,
-      logger,
-      config
-    );
-    
+    const greetingResult = await processGreeting(event.text, event.user, logger, config);
+
     // If it's a greeting, add a wave reaction
     if (greetingResult.isGreeting && greetingResult.shouldAddReaction) {
       await addSlackReaction({
         channel: event.channel,
         timestamp: event.ts,
         reaction: 'wave',
-        token: config.slackApiToken
+        token: config.slackApiToken,
       });
-      
+
       logger.debug('Added wave reaction to greeting', {
         channel: event.channel,
-        user: event.user
+        user: event.user,
       });
     }
-    
+
     // If there's a greeting response, send it back to the channel
     if (greetingResult.response) {
       await sendSlackMessage({
         channel: event.channel,
         text: greetingResult.response,
         thread_ts: event.thread_ts || event.ts,
-        token: config.slackApiToken
+        token: config.slackApiToken,
       });
-      
+
       logger.debug('Sent greeting response', {
         channel: event.channel,
-        responsePreview: greetingResult.response.substring(0, 50)
+        responsePreview: greetingResult.response.substring(0, 50),
       });
-      
+
       // If greeting was processed, don't process other commands
       return;
     }
-    
+
     // Process for auto-responder
     const autoResponderResult = await processMessageForAutoResponse(
       event.text,
       event.user,
       logger,
-      config
+      config,
     );
-    
+
     // If there's an auto-response, send it back as a thread
     if (autoResponderResult.shouldRespond && autoResponderResult.response) {
       try {
@@ -294,21 +280,30 @@ async function handleMessageEvent(
           thread_ts: event.thread_ts || event.ts,
           token: config.slackApiToken,
           unfurl_links: false,
-          unfurl_media: false
+          unfurl_media: false,
         });
 
         logger.debug('Sent auto-response', {
           channel: event.channel,
-          responsePreview: autoResponderResult.response.substring(0, 50)
+          responsePreview: autoResponderResult.response.substring(0, 50),
         });
       } catch (error) {
-        logger.error('Failed to send auto-response', error instanceof Error ? error : new Error(String(error)));
+        logger.error(
+          'Failed to send auto-response',
+          error instanceof Error ? error : new Error(String(error)),
+        );
       }
     }
 
     // Process for lost-hours tracking
     try {
-      const lostHoursResult = await processLostHoursMessage(event.text, event.user, event.channel, logger, config);
+      const lostHoursResult = await processLostHoursMessage(
+        event.text,
+        event.user,
+        event.channel,
+        logger,
+        config,
+      );
 
       // If lost hours were processed successfully, send confirmation in thread
       if (lostHoursResult.response && config.slackApiToken) {
@@ -316,37 +311,34 @@ async function handleMessageEvent(
           channel: event.channel,
           text: lostHoursResult.response,
           thread_ts: event.thread_ts || event.ts, // Always reply in thread
-          token: config.slackApiToken
+          token: config.slackApiToken,
         });
 
         logger.debug('Sent lost-hours confirmation', {
           channel: event.channel,
           oldHours: lostHoursResult.oldHours,
           newHours: lostHoursResult.newHours,
-          increment: lostHoursResult.increment
+          increment: lostHoursResult.increment,
         });
       }
     } catch (error) {
-      logger.error('Error in lost-hours processing', error instanceof Error ? error : new Error(String(error)));
+      logger.error(
+        'Error in lost-hours processing',
+        error instanceof Error ? error : new Error(String(error)),
+      );
     }
 
     // Continue processing other features
 
     // Process for karma operations
-    const karmaResult = await processKarmaMessage(
-      event.text,
-      event.user,
-      storage,
-      logger,
-      config
-    );
-    
+    const karmaResult = await processKarmaMessage(event.text, event.user, storage, logger, config);
+
     // Debug log raw message text to help diagnose issues
-    logger.debug('Message for karma processing', { 
+    logger.debug('Message for karma processing', {
       text: event.text,
-      user: event.user
+      user: event.user,
     });
-    
+
     // If there's a karma response, send it back to the channel
     if (karmaResult.response) {
       try {
@@ -354,36 +346,36 @@ async function handleMessageEvent(
           channel: event.channel,
           text: karmaResult.response,
           ...(event.thread_ts ? { thread_ts: event.thread_ts } : {}), // Only include thread_ts when in a thread
-          token: config.slackApiToken
+          token: config.slackApiToken,
         });
 
         logger.debug('Sent karma response', {
           channel: event.channel,
-          responsePreview: karmaResult.response.substring(0, 50)
+          responsePreview: karmaResult.response.substring(0, 50),
         });
       } catch (error) {
         logger.error(
           'Failed to send karma response',
-          error instanceof Error ? error : new Error(String(error))
+          error instanceof Error ? error : new Error(String(error)),
         );
       }
     }
-    
+
     // If there was a self-karma attempt, add a blob-lol reaction
     if (karmaResult.selfKarmaAttempt) {
       await addSlackReaction({
         channel: event.channel,
         timestamp: event.ts,
         reaction: 'blob-lol',
-        token: config.slackApiToken
+        token: config.slackApiToken,
       });
-      
+
       logger.debug('Added reaction for self-karma attempt', {
         channel: event.channel,
-        user: event.user
+        user: event.user,
       });
     }
-    
+
     // Process links in the message
     const linkResult = await processMessageLinks(
       {
@@ -392,32 +384,31 @@ async function handleMessageEvent(
         channel: event.channel,
         user: event.user,
         thread_ts: event.thread_ts,
-        permalink: event.permalink // This might not be provided directly by Slack
+        permalink: event.permalink, // This might not be provided directly by Slack
       },
       storage,
-      logger
+      logger,
     );
-    
+
     // If there's a link context response, send it back to the channel
     if (linkResult.response) {
       await sendSlackMessage({
         channel: event.channel,
         text: linkResult.response,
         thread_ts: event.thread_ts || event.ts,
-        token: config.slackApiToken
+        token: config.slackApiToken,
       });
-      
+
       logger.debug('Sent link context response', {
         channel: event.channel,
         linkCount: linkResult.linksFound.length,
-        responsePreview: linkResult.response.substring(0, 50)
+        responsePreview: linkResult.response.substring(0, 50),
       });
     }
-    
   } catch (error) {
     logger.error(
       'Error processing message event',
-      error instanceof Error ? error : new Error(String(error))
+      error instanceof Error ? error : new Error(String(error)),
     );
   }
 }
@@ -425,17 +416,14 @@ async function handleMessageEvent(
 /**
  * Handle a message deletion event from Slack
  */
-async function handleMessageDeletion(
-  event: any,
-  options: SlackEventHandlerOptions
-): Promise<void> {
+async function handleMessageDeletion(event: any, options: SlackEventHandlerOptions): Promise<void> {
   const { logger, storage } = options;
 
   try {
     logger.debug('Processing message deletion event', {
       channel: event.channel,
       ts: event.ts,
-      hasPreviousMessage: !!event.previous_message
+      hasPreviousMessage: !!event.previous_message,
     });
 
     // Process the message deletion to clean up any links
@@ -443,16 +431,15 @@ async function handleMessageDeletion(
       {
         ts: event.ts,
         channel: event.channel,
-        previous_message: event.previous_message
+        previous_message: event.previous_message,
       },
       storage,
-      logger
+      logger,
     );
-
   } catch (error) {
     logger.error(
       'Error processing message deletion event',
-      error instanceof Error ? error : new Error(String(error))
+      error instanceof Error ? error : new Error(String(error)),
     );
   }
 }
@@ -462,7 +449,7 @@ async function handleMessageDeletion(
  */
 async function handleLinkShared(
   event: SlackLinkSharedEvent,
-  options: SlackEventHandlerOptions
+  options: SlackEventHandlerOptions,
 ): Promise<void> {
   const { logger, config } = options;
 
@@ -481,7 +468,7 @@ async function handleLinkShared(
 
     logger.debug('Processing Bluesky links for unfurling', {
       channel: event.channel,
-      linkCount: blueskyLinks.length
+      linkCount: blueskyLinks.length,
     });
 
     // Fetch all posts in parallel
@@ -489,7 +476,7 @@ async function handleLinkShared(
       blueskyLinks.map(async (link) => {
         const result = await fetchBlueskyPost(link.url, logger);
         return { url: link.url, result };
-      })
+      }),
     );
 
     // Build unfurls object
@@ -509,19 +496,18 @@ async function handleLinkShared(
         channel: event.channel,
         ts: event.message_ts,
         unfurls,
-        token: config.slackApiToken
+        token: config.slackApiToken,
       });
 
       logger.info('Sent Bluesky unfurls', {
         channel: event.channel,
-        unfurlCount: Object.keys(unfurls).length
+        unfurlCount: Object.keys(unfurls).length,
       });
     }
-
   } catch (error) {
     logger.error(
       'Error processing link_shared event',
-      error instanceof Error ? error : new Error(String(error))
+      error instanceof Error ? error : new Error(String(error)),
     );
   }
 }

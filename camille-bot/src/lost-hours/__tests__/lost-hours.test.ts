@@ -2,10 +2,9 @@
  * Lost Hours Tests
  */
 
-import { describe, test, expect, jest, beforeEach } from '@jest/globals';
 import { processLostHoursMessage } from '../lost-hours';
-import { Logger } from '../../shared/logging/logger';
-import { Config } from '../../shared/config/config';
+import type { Logger } from '../../shared/logging/logger';
+import type { Config } from '../../shared/config/config';
 import * as messaging from '../../shared/slack/messaging';
 
 // Mock the messaging module but keep the real MissingScopeError
@@ -16,15 +15,24 @@ jest.mock('../../shared/slack/messaging', () => {
     getSlackChannelInfo: jest.fn(),
     updateSlackChannelTopic: jest.fn(),
     updateSlackChannelDescription: jest.fn(),
-    sendSlackMessage: jest.fn()
+    sendSlackMessage: jest.fn(),
   };
 });
 
 // Type the mocks properly
-const mockedGetSlackChannelInfo = messaging.getSlackChannelInfo as jest.MockedFunction<typeof messaging.getSlackChannelInfo>;
-const mockedUpdateSlackChannelTopic = messaging.updateSlackChannelTopic as jest.MockedFunction<typeof messaging.updateSlackChannelTopic>;
-const mockedUpdateSlackChannelDescription = messaging.updateSlackChannelDescription as jest.MockedFunction<typeof messaging.updateSlackChannelDescription>;
-const mockedSendSlackMessage = messaging.sendSlackMessage as jest.MockedFunction<typeof messaging.sendSlackMessage>;
+const mockedGetSlackChannelInfo = messaging.getSlackChannelInfo as jest.MockedFunction<
+  typeof messaging.getSlackChannelInfo
+>;
+const mockedUpdateSlackChannelTopic = messaging.updateSlackChannelTopic as jest.MockedFunction<
+  typeof messaging.updateSlackChannelTopic
+>;
+const mockedUpdateSlackChannelDescription =
+  messaging.updateSlackChannelDescription as jest.MockedFunction<
+    typeof messaging.updateSlackChannelDescription
+  >;
+const mockedSendSlackMessage = messaging.sendSlackMessage as jest.MockedFunction<
+  typeof messaging.sendSlackMessage
+>;
 
 // Constants for test channels
 const LOST_HOURS_CHANNEL_ID = 'C12345678';
@@ -43,7 +51,7 @@ describe('Lost Hours Processing', () => {
       debug: jest.fn(),
       info: jest.fn(),
       warn: jest.fn(),
-      error: jest.fn()
+      error: jest.fn(),
     } as unknown as Logger;
 
     // Setup mock config
@@ -53,7 +61,7 @@ describe('Lost Hours Processing', () => {
       slackApiToken: 'xoxb-test-token',
       slackBotId: 'B12345',
       slackCommunityId: 'T12345',
-      slackSigningSecret: 'test-secret'
+      slackSigningSecret: 'test-secret',
     };
   });
 
@@ -63,14 +71,21 @@ describe('Lost Hours Processing', () => {
 
     // Mock channel info response
     mockedGetSlackChannelInfo.mockResolvedValue({
-      topic: 'Bugs you lost hours on, and how you solved them. Cumulatively, 1286 hours lost since June 29, 2017'
+      topic:
+        'Bugs you lost hours on, and how you solved them. Cumulatively, 1286 hours lost since June 29, 2017',
     });
 
     // Mock topic and description updates
     mockedUpdateSlackChannelTopic.mockResolvedValue(undefined);
     mockedUpdateSlackChannelDescription.mockResolvedValue(undefined);
 
-    const result = await processLostHoursMessage(message, userId, LOST_HOURS_CHANNEL_ID, mockLogger, mockConfig);
+    const result = await processLostHoursMessage(
+      message,
+      userId,
+      LOST_HOURS_CHANNEL_ID,
+      mockLogger,
+      mockConfig,
+    );
 
     expect(result.status).toBe('success');
     expect(result.oldHours).toBe(1286);
@@ -84,12 +99,19 @@ describe('Lost Hours Processing', () => {
     const userId = 'U12345';
 
     mockedGetSlackChannelInfo.mockResolvedValue({
-      topic: 'Bugs you lost hours on, and how you solved them. Cumulatively, 100 hours lost since June 29, 2017'
+      topic:
+        'Bugs you lost hours on, and how you solved them. Cumulatively, 100 hours lost since June 29, 2017',
     });
     mockedUpdateSlackChannelTopic.mockResolvedValue(undefined);
     mockedUpdateSlackChannelDescription.mockResolvedValue(undefined);
 
-    const result = await processLostHoursMessage(message, userId, LOST_HOURS_CHANNEL_ID, mockLogger, mockConfig);
+    const result = await processLostHoursMessage(
+      message,
+      userId,
+      LOST_HOURS_CHANNEL_ID,
+      mockLogger,
+      mockConfig,
+    );
 
     expect(result.status).toBe('success');
     expect(result.increment).toBe(2.5);
@@ -101,12 +123,19 @@ describe('Lost Hours Processing', () => {
     const userId = 'U12345';
 
     mockedGetSlackChannelInfo.mockResolvedValue({
-      topic: 'Bugs you lost hours on, and how you solved them. Cumulatively, 1286 hours lost since June 29, 2017'
+      topic:
+        'Bugs you lost hours on, and how you solved them. Cumulatively, 1286 hours lost since June 29, 2017',
     });
     mockedUpdateSlackChannelTopic.mockResolvedValue(undefined);
     mockedUpdateSlackChannelDescription.mockResolvedValue(undefined);
 
-    const result = await processLostHoursMessage(message, userId, LOST_HOURS_CHANNEL_ID, mockLogger, mockConfig);
+    const result = await processLostHoursMessage(
+      message,
+      userId,
+      LOST_HOURS_CHANNEL_ID,
+      mockLogger,
+      mockConfig,
+    );
 
     expect(result.status).toBe('success');
     expect(result.increment).toBe(10);
@@ -117,12 +146,19 @@ describe('Lost Hours Processing', () => {
     const userId = 'U12345';
 
     mockedGetSlackChannelInfo.mockResolvedValue({
-      topic: 'Bugs you lost hours on, and how you solved them. Cumulatively, 1000 hours lost since June 29, 2017'
+      topic:
+        'Bugs you lost hours on, and how you solved them. Cumulatively, 1000 hours lost since June 29, 2017',
     });
     mockedUpdateSlackChannelTopic.mockResolvedValue(undefined);
     mockedUpdateSlackChannelDescription.mockResolvedValue(undefined);
 
-    const result = await processLostHoursMessage(message, userId, LOST_HOURS_CHANNEL_ID, mockLogger, mockConfig);
+    const result = await processLostHoursMessage(
+      message,
+      userId,
+      LOST_HOURS_CHANNEL_ID,
+      mockLogger,
+      mockConfig,
+    );
 
     expect(result.status).toBe('success');
     expect(result.increment).toBe(7);
@@ -133,7 +169,13 @@ describe('Lost Hours Processing', () => {
     const message = '<#C12345678|lost-hours> += 0';
     const userId = 'U12345';
 
-    const result = await processLostHoursMessage(message, userId, LOST_HOURS_CHANNEL_ID, mockLogger, mockConfig);
+    const result = await processLostHoursMessage(
+      message,
+      userId,
+      LOST_HOURS_CHANNEL_ID,
+      mockLogger,
+      mockConfig,
+    );
 
     expect(result.status).toBe('error');
     expect(result.response).toContain('Invalid value');
@@ -143,7 +185,13 @@ describe('Lost Hours Processing', () => {
     const message = '<#C12345678|lost-hours> += -5';
     const userId = 'U12345';
 
-    const result = await processLostHoursMessage(message, userId, LOST_HOURS_CHANNEL_ID, mockLogger, mockConfig);
+    const result = await processLostHoursMessage(
+      message,
+      userId,
+      LOST_HOURS_CHANNEL_ID,
+      mockLogger,
+      mockConfig,
+    );
 
     expect(result.status).toBe('error');
     expect(result.response).toContain('Invalid syntax');
@@ -154,7 +202,13 @@ describe('Lost Hours Processing', () => {
     const message = '<#C12345678|lost-hours> -= -5';
     const userId = 'U12345';
 
-    const result = await processLostHoursMessage(message, userId, LOST_HOURS_CHANNEL_ID, mockLogger, mockConfig);
+    const result = await processLostHoursMessage(
+      message,
+      userId,
+      LOST_HOURS_CHANNEL_ID,
+      mockLogger,
+      mockConfig,
+    );
 
     expect(result.status).toBe('error');
     expect(result.response).toContain('Invalid syntax');
@@ -164,7 +218,13 @@ describe('Lost Hours Processing', () => {
     const message = '<#C12345678|lost-hours> += 9999';
     const userId = 'U12345';
 
-    const result = await processLostHoursMessage(message, userId, LOST_HOURS_CHANNEL_ID, mockLogger, mockConfig);
+    const result = await processLostHoursMessage(
+      message,
+      userId,
+      LOST_HOURS_CHANNEL_ID,
+      mockLogger,
+      mockConfig,
+    );
 
     expect(result.status).toBe('error');
     expect(result.response).toContain('Invalid value');
@@ -175,7 +235,13 @@ describe('Lost Hours Processing', () => {
     const userId = 'U12345';
     const configWithoutToken = { ...mockConfig, slackApiToken: undefined };
 
-    const result = await processLostHoursMessage(message, userId, LOST_HOURS_CHANNEL_ID, mockLogger, configWithoutToken);
+    const result = await processLostHoursMessage(
+      message,
+      userId,
+      LOST_HOURS_CHANNEL_ID,
+      mockLogger,
+      configWithoutToken,
+    );
 
     expect(result.status).toBe('error');
     expect(result.response).toContain('missing API token');
@@ -186,7 +252,13 @@ describe('Lost Hours Processing', () => {
     const userId = 'U12345';
     const configWithoutChannelId = { ...mockConfig, lostHoursChannelId: undefined };
 
-    const result = await processLostHoursMessage(message, userId, LOST_HOURS_CHANNEL_ID, mockLogger, configWithoutChannelId);
+    const result = await processLostHoursMessage(
+      message,
+      userId,
+      LOST_HOURS_CHANNEL_ID,
+      mockLogger,
+      configWithoutChannelId,
+    );
 
     expect(result.status).toBe('no_match');
     expect(result.response).toBe(null);
@@ -197,10 +269,16 @@ describe('Lost Hours Processing', () => {
     const userId = 'U12345';
 
     mockedGetSlackChannelInfo.mockResolvedValue({
-      topic: 'This is not the expected format'
+      topic: 'This is not the expected format',
     });
 
-    const result = await processLostHoursMessage(message, userId, LOST_HOURS_CHANNEL_ID, mockLogger, mockConfig);
+    const result = await processLostHoursMessage(
+      message,
+      userId,
+      LOST_HOURS_CHANNEL_ID,
+      mockLogger,
+      mockConfig,
+    );
 
     expect(result.status).toBe('error');
     expect(result.response).toContain('could not parse');
@@ -210,7 +288,13 @@ describe('Lost Hours Processing', () => {
     const message = 'Just a regular message';
     const userId = 'U12345';
 
-    const result = await processLostHoursMessage(message, userId, LOST_HOURS_CHANNEL_ID, mockLogger, mockConfig);
+    const result = await processLostHoursMessage(
+      message,
+      userId,
+      LOST_HOURS_CHANNEL_ID,
+      mockLogger,
+      mockConfig,
+    );
 
     expect(result.status).toBe('no_match');
     expect(result.response).toBe(null);
@@ -220,11 +304,15 @@ describe('Lost Hours Processing', () => {
     const message = '<#C12345678|lost-hours> += 5';
     const userId = 'U12345';
 
-    mockedGetSlackChannelInfo.mockRejectedValue(
-      new Error('Slack API error')
-    );
+    mockedGetSlackChannelInfo.mockRejectedValue(new Error('Slack API error'));
 
-    const result = await processLostHoursMessage(message, userId, LOST_HOURS_CHANNEL_ID, mockLogger, mockConfig);
+    const result = await processLostHoursMessage(
+      message,
+      userId,
+      LOST_HOURS_CHANNEL_ID,
+      mockLogger,
+      mockConfig,
+    );
 
     expect(result.status).toBe('error');
     expect(result.response).toContain('error updating');
@@ -235,12 +323,19 @@ describe('Lost Hours Processing', () => {
     const userId = 'U12345';
 
     mockedGetSlackChannelInfo.mockResolvedValue({
-      topic: 'Bugs you lost hours on, and how you solved them. Cumulatively, 9,900 hours lost since June 29, 2017'
+      topic:
+        'Bugs you lost hours on, and how you solved them. Cumulatively, 9,900 hours lost since June 29, 2017',
     });
     mockedUpdateSlackChannelTopic.mockResolvedValue(undefined);
     mockedUpdateSlackChannelDescription.mockResolvedValue(undefined);
 
-    const result = await processLostHoursMessage(message, userId, LOST_HOURS_CHANNEL_ID, mockLogger, mockConfig);
+    const result = await processLostHoursMessage(
+      message,
+      userId,
+      LOST_HOURS_CHANNEL_ID,
+      mockLogger,
+      mockConfig,
+    );
 
     expect(result.status).toBe('success');
     expect(result.response).toContain('9,900 → 10,000');
@@ -248,8 +343,8 @@ describe('Lost Hours Processing', () => {
     // Verify the topic was updated with proper formatting
     expect(mockedUpdateSlackChannelTopic).toHaveBeenCalledWith(
       expect.objectContaining({
-        topic: expect.stringContaining('10,000 hours')
-      })
+        topic: expect.stringContaining('10,000 hours'),
+      }),
     );
   });
 
@@ -258,15 +353,22 @@ describe('Lost Hours Processing', () => {
     const userId = 'U12345';
 
     mockedGetSlackChannelInfo.mockResolvedValue({
-      topic: 'Bugs you lost hours on, and how you solved them. Cumulatively, 1286 hours lost since June 29, 2017'
+      topic:
+        'Bugs you lost hours on, and how you solved them. Cumulatively, 1286 hours lost since June 29, 2017',
     });
 
     // Mock updateSlackChannelTopic to throw MissingScopeError
     mockedUpdateSlackChannelTopic.mockRejectedValue(
-      new messaging.MissingScopeError('channels:write.topic', 'updating channel topic')
+      new messaging.MissingScopeError('channels:write.topic', 'updating channel topic'),
     );
 
-    const result = await processLostHoursMessage(message, userId, LOST_HOURS_CHANNEL_ID, mockLogger, mockConfig);
+    const result = await processLostHoursMessage(
+      message,
+      userId,
+      LOST_HOURS_CHANNEL_ID,
+      mockLogger,
+      mockConfig,
+    );
 
     expect(result.status).toBe('error');
     expect(result.response).toContain('channels:write.topic');
@@ -278,36 +380,52 @@ describe('Lost Hours Processing', () => {
     const userId = 'U12345';
 
     mockedGetSlackChannelInfo.mockResolvedValue({
-      topic: 'Bugs you lost hours on, and how you solved them. Cumulatively, 1286 hours lost since June 29, 2017'
+      topic:
+        'Bugs you lost hours on, and how you solved them. Cumulatively, 1286 hours lost since June 29, 2017',
     });
     mockedUpdateSlackChannelTopic.mockResolvedValue(undefined);
     mockedUpdateSlackChannelDescription.mockResolvedValue(undefined);
 
-    const result = await processLostHoursMessage(message, userId, LOST_HOURS_CHANNEL_ID, mockLogger, mockConfig);
+    const result = await processLostHoursMessage(
+      message,
+      userId,
+      LOST_HOURS_CHANNEL_ID,
+      mockLogger,
+      mockConfig,
+    );
 
     expect(result.status).toBe('success');
     expect(mockedUpdateSlackChannelTopic).toHaveBeenCalledTimes(1);
     expect(mockedUpdateSlackChannelDescription).toHaveBeenCalledTimes(1);
 
     // Verify both are called with the same content
-    const topicCall = mockedUpdateSlackChannelTopic.mock.calls[0][0];
-    const descriptionCall = mockedUpdateSlackChannelDescription.mock.calls[0][0];
-    expect(topicCall.topic).toBe(descriptionCall.purpose);
+    const topicCall = mockedUpdateSlackChannelTopic.mock.calls[0]?.[0];
+    const descriptionCall = mockedUpdateSlackChannelDescription.mock.calls[0]?.[0];
+    expect(topicCall?.topic).toEqual(expect.any(String));
+    expect(topicCall?.topic).toBe(descriptionCall?.purpose);
   });
 
   test('should cross-post context message to #lost-hours when posting from another channel', async () => {
-    const message = '<#C12345678|lost-hours> += 3 debugging a weird race condition in the auth flow';
+    const message =
+      '<#C12345678|lost-hours> += 3 debugging a weird race condition in the auth flow';
     const userId = 'U12345';
 
     mockedGetSlackChannelInfo.mockResolvedValue({
-      topic: 'Bugs you lost hours on, and how you solved them. Cumulatively, 100 hours lost since June 29, 2017'
+      topic:
+        'Bugs you lost hours on, and how you solved them. Cumulatively, 100 hours lost since June 29, 2017',
     });
     mockedUpdateSlackChannelTopic.mockResolvedValue(undefined);
     mockedUpdateSlackChannelDescription.mockResolvedValue(undefined);
     mockedSendSlackMessage.mockResolvedValue(undefined);
 
     // Post from a DIFFERENT channel
-    const result = await processLostHoursMessage(message, userId, OTHER_CHANNEL_ID, mockLogger, mockConfig);
+    const result = await processLostHoursMessage(
+      message,
+      userId,
+      OTHER_CHANNEL_ID,
+      mockLogger,
+      mockConfig,
+    );
 
     expect(result.status).toBe('success');
     // Should have cross-posted to #lost-hours
@@ -315,11 +433,11 @@ describe('Lost Hours Processing', () => {
     expect(mockedSendSlackMessage).toHaveBeenCalledWith(
       expect.objectContaining({
         channel: LOST_HOURS_CHANNEL_ID,
-        text: expect.stringContaining('debugging a weird race condition in the auth flow')
-      })
+        text: expect.stringContaining('debugging a weird race condition in the auth flow'),
+      }),
     );
     // Verify message format
-    const sentMessage = mockedSendSlackMessage.mock.calls[0][0].text;
+    const sentMessage = mockedSendSlackMessage.mock.calls[0]?.[0].text;
     expect(sentMessage).toContain(`<@${userId}>`);
     expect(sentMessage).toContain('lost');
     expect(sentMessage).toContain('3');
@@ -327,7 +445,8 @@ describe('Lost Hours Processing', () => {
 
   test('confirms the saved hours when the context cross-post fails', async () => {
     mockedGetSlackChannelInfo.mockResolvedValueOnce({
-      topic: 'Bugs you lost hours on, and how you solved them. Cumulatively, 100 hours lost since June 29, 2017'
+      topic:
+        'Bugs you lost hours on, and how you solved them. Cumulatively, 100 hours lost since June 29, 2017',
     });
     mockedUpdateSlackChannelTopic.mockResolvedValueOnce(undefined);
     mockedUpdateSlackChannelDescription.mockResolvedValueOnce(undefined);
@@ -335,7 +454,11 @@ describe('Lost Hours Processing', () => {
     mockedSendSlackMessage.mockRejectedValueOnce(error);
 
     const result = await processLostHoursMessage(
-      '<#C12345678|lost-hours> += 5', 'U12345', OTHER_CHANNEL_ID, mockLogger, mockConfig
+      '<#C12345678|lost-hours> += 5',
+      'U12345',
+      OTHER_CHANNEL_ID,
+      mockLogger,
+      mockConfig,
     );
 
     expect(mockedUpdateSlackChannelTopic).toHaveBeenCalledTimes(1);
@@ -350,13 +473,20 @@ describe('Lost Hours Processing', () => {
     const userId = 'U12345';
 
     mockedGetSlackChannelInfo.mockResolvedValue({
-      topic: 'Bugs you lost hours on, and how you solved them. Cumulatively, 100 hours lost since June 29, 2017'
+      topic:
+        'Bugs you lost hours on, and how you solved them. Cumulatively, 100 hours lost since June 29, 2017',
     });
     mockedUpdateSlackChannelTopic.mockResolvedValue(undefined);
     mockedUpdateSlackChannelDescription.mockResolvedValue(undefined);
 
     // Post from the SAME channel (#lost-hours)
-    const result = await processLostHoursMessage(message, userId, LOST_HOURS_CHANNEL_ID, mockLogger, mockConfig);
+    const result = await processLostHoursMessage(
+      message,
+      userId,
+      LOST_HOURS_CHANNEL_ID,
+      mockLogger,
+      mockConfig,
+    );
 
     expect(result.status).toBe('success');
     // Should NOT have sent any cross-post message
@@ -368,17 +498,24 @@ describe('Lost Hours Processing', () => {
     const userId = 'U12345';
 
     mockedGetSlackChannelInfo.mockResolvedValue({
-      topic: 'Bugs you lost hours on, and how you solved them. Cumulatively, 100 hours lost since June 29, 2017'
+      topic:
+        'Bugs you lost hours on, and how you solved them. Cumulatively, 100 hours lost since June 29, 2017',
     });
     mockedUpdateSlackChannelTopic.mockResolvedValue(undefined);
     mockedUpdateSlackChannelDescription.mockResolvedValue(undefined);
     mockedSendSlackMessage.mockResolvedValue(undefined);
 
-    const result = await processLostHoursMessage(message, userId, OTHER_CHANNEL_ID, mockLogger, mockConfig);
+    const result = await processLostHoursMessage(
+      message,
+      userId,
+      OTHER_CHANNEL_ID,
+      mockLogger,
+      mockConfig,
+    );
 
     expect(result.status).toBe('success');
     expect(mockedSendSlackMessage).toHaveBeenCalledTimes(1);
-    const sentMessage = mockedSendSlackMessage.mock.calls[0][0].text;
+    const sentMessage = mockedSendSlackMessage.mock.calls[0]?.[0].text;
     expect(sentMessage).toContain('recovered');
     expect(sentMessage).toContain('2 hours');
     expect(sentMessage).toContain('found a simpler solution');
@@ -389,17 +526,24 @@ describe('Lost Hours Processing', () => {
     const userId = 'U12345';
 
     mockedGetSlackChannelInfo.mockResolvedValue({
-      topic: 'Bugs you lost hours on, and how you solved them. Cumulatively, 100 hours lost since June 29, 2017'
+      topic:
+        'Bugs you lost hours on, and how you solved them. Cumulatively, 100 hours lost since June 29, 2017',
     });
     mockedUpdateSlackChannelTopic.mockResolvedValue(undefined);
     mockedUpdateSlackChannelDescription.mockResolvedValue(undefined);
     mockedSendSlackMessage.mockResolvedValue(undefined);
 
-    const result = await processLostHoursMessage(message, userId, OTHER_CHANNEL_ID, mockLogger, mockConfig);
+    const result = await processLostHoursMessage(
+      message,
+      userId,
+      OTHER_CHANNEL_ID,
+      mockLogger,
+      mockConfig,
+    );
 
     expect(result.status).toBe('success');
     expect(mockedSendSlackMessage).toHaveBeenCalledTimes(1);
-    const sentMessage = mockedSendSlackMessage.mock.calls[0][0].text;
+    const sentMessage = mockedSendSlackMessage.mock.calls[0]?.[0].text;
     expect(sentMessage).toContain('Spent way too long on this bug');
   });
 });

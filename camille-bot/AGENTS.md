@@ -15,7 +15,7 @@ These instructions extend the repository-root `AGENTS.md` for the deployable Wor
 ## Security and Configuration
 
 - Treat Slack tokens and signing secrets as Wrangler secrets. Never place them in source, tracked configuration, fixtures, logs, or command arguments.
-- `.github/wrangler.toml` is the tracked production deployment contract and must contain only non-secret bindings and variables. `.dev.vars`, `wrangler.toml`, and `wrangler.dev.toml` are ignored local overrides.
+- `camille-bot/wrangler.jsonc` is the tracked production deployment contract and must contain only non-secret bindings and variables. `.dev.vars`, `wrangler.toml`, and `wrangler.dev.toml` are ignored local overrides.
 - `.dev.vars.example` contains placeholders only; keep it synchronized with runtime configuration without adding real values.
 - Do not log tokens, signatures, cookies, full request bodies, arbitrary message text, or full URLs that may contain user data or credentials.
 - Keep user-visible failures generic. Put stable diagnostic fields such as feature, result, reason, status, duration, and safe IDs in structured logs.

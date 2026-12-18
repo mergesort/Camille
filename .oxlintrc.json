@@ -1,0 +1,6 @@
+{
+  "plugins": ["typescript", "promise"],
+  "categories": { "correctness": "error", "suspicious": "error" },
+  "rules": { "typescript/consistent-type-imports": "error", "promise/param-names": "error" },
+  "ignorePatterns": ["**/worker-configuration.d.ts", "**/dist/**", "**/.wrangler/**"]
+}

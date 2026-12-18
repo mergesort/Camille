@@ -1,57 +1,59 @@
-name: Deploy Camille
-
+name: Camille
 on:
   pull_request:
-    branches: [main]
   push:
     branches: [main]
   workflow_dispatch:
     inputs:
-      deploy:
-        description: Publish to production after validation
-        type: boolean
-        default: false
+      operation:
+        description: Authorized production operation
+        type: choice
+        required: true
+        options: [validate, deploy, rollback]
+        default: validate
+      version_id:
+        description: Target version UUID for rollback
+        type: string
+      expected_deployment_id:
+        description: Active deployment UUID authorized for replacement by rollback
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.event_name == 'workflow_dispatch' && 'camille-production' || github.run_id }}
-  cancel-in-progress: false
+  group: ${{ github.event_name == 'workflow_dispatch' && 'camille-production' || github.event.pull_request.number && format('camille-pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  deploy:
+  validate:
+    name: Validate Camille
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: camille-bot
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - run: bash scripts/check-dev-vars.sh
-        working-directory: .
+      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v6
         with:
-          node-version: 24
-      - name: Install dependencies with matching Wrangler and Workers types
-        run: npm install --ignore-scripts --no-save --no-audit --no-fund wrangler@4.168.0 @cloudflare/workers-types@5.20261123.1
-      - run: npm run build
-      - run: npm test -- --runInBand --silent
-      - name: Validate Worker bundle
-        run: npm run deploy -- --config ../.github/wrangler.toml --dry-run
-      - name: Check access to the existing Worker
-        if: github.event_name == 'workflow_dispatch' && github.repository == 'mergesort/Camille' && github.ref == 'refs/heads/main' && inputs.deploy
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Validate GitHub Actions workflows
+        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 -shellcheck="" -pyflakes=""
+      - run: pnpm check
+      - name: Release approved version
+        if: >-
+          github.event_name == 'workflow_dispatch' &&
+          github.repository == 'mergesort/Camille' &&
+          github.ref == 'refs/heads/main' &&
+          (inputs.operation == 'deploy' || inputs.operation == 'rollback')
+        working-directory: camille-bot
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          OPERATION: ${{ inputs.operation }}
+          TARGET_VERSION: ${{ inputs.version_id }}
+          EXPECTED_DEPLOYMENT: ${{ inputs.expected_deployment_id }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          bash ../scripts/check-account.sh
-          npx --no-install wrangler deployments list --config ../.github/wrangler.toml --json > /dev/null
-      - name: Publish Worker
-        if: github.event_name == 'workflow_dispatch' && github.repository == 'mergesort/Camille' && github.ref == 'refs/heads/main' && inputs.deploy
-        env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: npm run deploy -- --config ../.github/wrangler.toml
+        run: bash ../scripts/release.sh

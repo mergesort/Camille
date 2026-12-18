@@ -8,4 +8,4 @@ export * from './errors';
 export * from './events';
 export * from './utils';
 export * from './types';
-export * from './messaging'; 
+export * from './messaging';

@@ -4,7 +4,7 @@
  * Fetches post data from Bluesky's public API
  */
 
-import { Logger } from '../shared/logging/logger';
+import type { Logger } from '../shared/logging/logger';
 
 const BSKY_PUBLIC_API = 'https://public.api.bsky.app/xrpc';
 
@@ -42,7 +42,7 @@ export interface BlueskyExternalEmbed {
     uri: string;
     title: string;
     description: string;
-    thumb?: string;
+    thumb?: string | undefined;
   };
 }
 
@@ -52,8 +52,8 @@ export interface BlueskyViewRecord {
   cid: string;
   author: {
     handle: string;
-    displayName?: string;
-    avatar?: string;
+    displayName?: string | undefined;
+    avatar?: string | undefined;
   };
   value: {
     text: string;
@@ -72,10 +72,7 @@ export interface BlueskyViewBlocked {
   uri: string;
 }
 
-export type BlueskyRecordView =
-  | BlueskyViewRecord
-  | BlueskyViewNotFound
-  | BlueskyViewBlocked;
+export type BlueskyRecordView = BlueskyViewRecord | BlueskyViewNotFound | BlueskyViewBlocked;
 
 export interface BlueskyRecordEmbed {
   $type: 'app.bsky.embed.record#view';
@@ -92,24 +89,20 @@ export interface BlueskyPost {
   text: string;
   author: {
     handle: string;
-    displayName?: string;
-    avatar?: string;
+    displayName?: string | undefined;
+    avatar?: string | undefined;
   };
-  embed?: BlueskyEmbed;
+  embed?: BlueskyEmbed | undefined;
   createdAt: string;
 }
 
-type ParsedBlueskyUrl =
-  | { status: 'success'; handle: string; rkey: string }
-  | { status: 'invalid' };
+type ParsedBlueskyUrl = { status: 'success'; handle: string; rkey: string } | { status: 'invalid' };
 
 export function parseBlueskyUrl(url: string): ParsedBlueskyUrl {
   // Matches: https://bsky.app/profile/{handle}/post/{rkey}
-  const match = url.match(
-    /^https?:\/\/bsky\.app\/profile\/([^/]+)\/post\/([^/?#]+)/
-  );
+  const match = url.match(/^https?:\/\/bsky\.app\/profile\/([^/]+)\/post\/([^/?#]+)/);
 
-  if (!match) {
+  if (!match?.[1] || !match[2]) {
     return { status: 'invalid' };
   }
 
@@ -135,7 +128,7 @@ async function resolveHandle(handle: string): Promise<ResolveHandleResult> {
   }
 
   const response = await fetch(
-    `${BSKY_PUBLIC_API}/com.atproto.identity.resolveHandle?handle=${encodeURIComponent(handle)}`
+    `${BSKY_PUBLIC_API}/com.atproto.identity.resolveHandle?handle=${encodeURIComponent(handle)}`,
   );
 
   if (!response.ok) {
@@ -150,10 +143,7 @@ type FetchPostResult =
   | { status: 'success'; post: BlueskyPost; postUrl: string }
   | { status: 'error'; message: string };
 
-export async function fetchBlueskyPost(
-  url: string,
-  logger: Logger
-): Promise<FetchPostResult> {
+export async function fetchBlueskyPost(url: string, logger: Logger): Promise<FetchPostResult> {
   const parsed = parseBlueskyUrl(url);
   if (parsed.status === 'invalid') {
     return { status: 'error', message: 'Invalid Bluesky URL' };
@@ -173,7 +163,7 @@ export async function fetchBlueskyPost(
   const atUri = `at://${did}/app.bsky.feed.post/${rkey}`;
 
   const response = await fetch(
-    `${BSKY_PUBLIC_API}/app.bsky.feed.getPostThread?uri=${encodeURIComponent(atUri)}&depth=0`
+    `${BSKY_PUBLIC_API}/app.bsky.feed.getPostThread?uri=${encodeURIComponent(atUri)}&depth=0`,
   );
 
   if (!response.ok) {
@@ -190,15 +180,15 @@ export async function fetchBlueskyPost(
         author: {
           did: string;
           handle: string;
-          displayName?: string;
-          avatar?: string;
+          displayName?: string | undefined;
+          avatar?: string | undefined;
         };
         record: {
           text: string;
           createdAt: string;
           embed?: unknown;
         };
-        embed?: BlueskyEmbed;
+        embed?: BlueskyEmbed | undefined;
       };
     };
   };
@@ -213,7 +203,7 @@ export async function fetchBlueskyPost(
   logger.debug('Successfully fetched Bluesky post', {
     handle: post.author.handle,
     hasEmbed: !!post.embed,
-    embedType: post.embed?.$type
+    embedType: post.embed?.$type,
   });
 
   return {
@@ -240,15 +230,21 @@ export interface ExtractedImage {
 type ExtractedMedia =
   | { type: 'none' }
   | { type: 'images'; images: ExtractedImage[] }
-  | { type: 'video'; thumbnailUrl?: string; playlistUrl: string }
-  | { type: 'external'; title: string; description: string; thumb?: string; uri: string };
+  | { type: 'video'; thumbnailUrl?: string | undefined; playlistUrl: string }
+  | {
+      type: 'external';
+      title: string;
+      description: string;
+      thumb?: string | undefined;
+      uri: string;
+    };
 
 export interface ExtractedQuote {
   text: string;
   author: {
     handle: string;
-    displayName?: string;
-    avatar?: string;
+    displayName?: string | undefined;
+    avatar?: string | undefined;
   };
   media: ExtractedMedia;
 }
@@ -258,9 +254,7 @@ function extractQuoteFromRecord(record: BlueskyRecordView): ExtractedQuote | und
     return undefined;
   }
 
-  const media = record.embeds?.length
-    ? extractMedia(record.embeds[0])
-    : { type: 'none' as const };
+  const media = record.embeds?.length ? extractMedia(record.embeds[0]) : { type: 'none' as const };
 
   return {
     text: record.value.text,

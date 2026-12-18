@@ -4,4 +4,4 @@
  * Main entry point for the auto-responder system
  */
 
-export * from './auto-responder'; 
+export * from './auto-responder';

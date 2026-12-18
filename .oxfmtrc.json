@@ -1,0 +1,11 @@
+{
+  "singleQuote": true,
+  "printWidth": 100,
+  "ignorePatterns": [
+    "**/worker-configuration.d.ts",
+    "pnpm-lock.yaml",
+    "**/dist/**",
+    "**/.wrangler/**",
+    "**/*.md"
+  ]
+}

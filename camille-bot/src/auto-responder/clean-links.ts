@@ -55,7 +55,7 @@ function cleanLink(target: string): string | null {
     // Filter the original fields so repeated keys, flags and percent escapes stay intact.
     const fields = url.search.slice(1).split('&');
     const kept = fields.filter((field) => {
-      const key = decodeURIComponent(field.split('=', 1)[0]).toLowerCase();
+      const key = decodeURIComponent(field.split('=', 1)[0] ?? '').toLowerCase();
       return !key.startsWith('utm_') && !CLICK_IDS.includes(key) && !service.params.includes(key);
     });
     if (kept.length === fields.length) return null;
@@ -89,7 +89,8 @@ export function cleanSharedLinks(text: string): string[] {
   const links = new Set<string>();
   const message = stripSlackCode(text);
   for (const [match, slack, plain] of message.matchAll(MESSAGE_LINK_REGEX)) {
-    const link = cleanLink(slack ?? plainTarget(plain, match[0]));
+    if (!slack && !plain) continue;
+    const link = cleanLink(slack ?? plainTarget(plain ?? '', match.charAt(0)));
     if (link) links.add(link);
   }
   return [...links];
