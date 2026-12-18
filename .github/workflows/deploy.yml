@@ -1,10 +1,10 @@
 name: Deploy Camille
 
 on:
+  pull_request:
+    branches: [main]
   push:
     branches: [main]
-    paths:
-      - 'camille-bot/**'
   workflow_dispatch:
     inputs:
       deploy:
@@ -16,12 +16,11 @@ permissions:
   contents: read
 
 concurrency:
-  group: camille-production
+  group: ${{ github.event_name == 'workflow_dispatch' && 'camille-production' || github.run_id }}
   cancel-in-progress: false
 
 jobs:
   deploy:
-    if: github.repository == 'mergesort/Camille' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -31,6 +30,8 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - run: bash scripts/check-dev-vars.sh
+        working-directory: .
       - uses: actions/setup-node@v6
         with:
           node-version: 24
@@ -41,12 +42,15 @@ jobs:
       - name: Validate Worker bundle
         run: npm run deploy -- --config ../.github/wrangler.toml --dry-run
       - name: Check access to the existing Worker
+        if: github.event_name == 'workflow_dispatch' && github.repository == 'mergesort/Camille' && github.ref == 'refs/heads/main' && inputs.deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: npx --no-install wrangler deployments list --config ../.github/wrangler.toml --json > /dev/null
+        run: |
+          bash ../scripts/check-account.sh
+          npx --no-install wrangler deployments list --config ../.github/wrangler.toml --json > /dev/null
       - name: Publish Worker
-        if: github.event_name == 'push' || inputs.deploy
+        if: github.event_name == 'workflow_dispatch' && github.repository == 'mergesort/Camille' && github.ref == 'refs/heads/main' && inputs.deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

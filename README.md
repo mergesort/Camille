@@ -49,7 +49,7 @@ cd Camille/camille-bot
 
 2. Install dependencies:
 ```bash
-npm install
+npm install --ignore-scripts --no-save wrangler@4.168.0 @cloudflare/workers-types@5.20261123.1
 ```
 
 3. Create your configuration files:
@@ -58,7 +58,7 @@ cp .dev.vars.example .dev.vars
 cp wrangler.toml.example.toml wrangler.dev.toml
 ```
 
-4. Edit required configuration values:
+4. Set `name` to `camille-local` in `wrangler.dev.toml`. Fill in the workspace settings there and keep secrets in `.dev.vars`.
 
 - `API_HOST`: The host URL for the API
 - `LOST_HOURS_CHANNEL_ID`: (Optional) Channel ID for lost-hours tracking feature
@@ -67,12 +67,13 @@ cp wrangler.toml.example.toml wrangler.dev.toml
 - `SLACK_COMMUNITY_ID`: Your Slack workspace ID
 - `SLACK_SIGNING_SECRET`: Slack signing secret for request verification
 
-5. Set up your development environment:
+5. Start the development server. Wrangler simulates KV locally. If you want to test with Slack, install and authenticate the ngrok CLI first.
+
 ```bash
-npm run setup-dev-kv
+npm run start-local
 ```
 
-6. Start the development server:
+To start the server with an ngrok tunnel instead, run
 
 ```bash
 npm run dev-local
@@ -106,14 +107,12 @@ npm run dev-local
 ```
 
 ### Deployment
-Deploy to Cloudflare Workers:
-```bash
-npm run deploy
-```
+
+Pull requests and merges validate the Worker. Only an authorized manual run on main can publish it. Follow the [release guide](./project_docs/cloudflare_deployment.md).
 
 ## Contributing
 
-Contributions are welcome! Please feel free to submit a pull request.
+Run `npm run build` and `npm test -- --runInBand` in `camille-bot/` before opening a pull request. Include the behavior you verified and update the relevant guide in `project_docs/`.
 
 ## License
 
