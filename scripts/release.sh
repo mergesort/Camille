@@ -17,13 +17,15 @@ active_deployment() {
 }
 
 smoke_test() {
-  local origin=$1
+  local origin=$1 response status
   local -a options=(--silent --show-error --retry 3 --retry-all-errors --max-time 15)
-  [[ $(curl "${options[@]}" --fail "$origin/") == 'Camille Bot is running!' ]] || exit 1
+  response=$(curl "${options[@]}" --fail "$origin/") || exit 1
+  [[ $response == 'Camille Bot is running!' ]] || exit 1
   # Exercise timestamp rejection without sending a real event or a secret.
-  [[ $(curl "${options[@]}" -o /dev/null -w '%{http_code}' -H 'content-type: application/json' \
+  status=$(curl "${options[@]}" -o /dev/null -w '%{http_code}' -H 'content-type: application/json' \
     -H 'x-slack-request-timestamp: 1' -H 'x-slack-signature: v0=expired' \
-    --data '{}' "$origin/slack/events") == 401 ]] || exit 1
+    --data '{}' "$origin/slack/events") || exit 1
+  [[ $status == 401 ]] || exit 1
 }
 
 check_main() {

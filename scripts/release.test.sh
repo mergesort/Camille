@@ -13,7 +13,10 @@ trap 'rm -rf "$tmp"' EXIT
 git() { printf '%s\trefs/heads/main\n' "${head_sha:-approved}"; }
 curl() {
   case "${!#}" in
-    */slack/events) echo "${slack_status:-401}" ;;
+    */slack/events)
+      echo "${slack_status:-401}"
+      if [[ $scenario == interrupted ]]; then return 18; fi
+      ;;
     *) echo 'Camille Bot is running!' ;;
   esac
 }
@@ -22,7 +25,7 @@ pnpm() {
   case "$3 $4" in
     'whoami '*) echo '{"loggedIn":true,"accounts":[{"id":"test"}]}' ;;
     'deployments list')
-      if [[ -s $changes ]]; then version=$TARGET_VERSION; fi
+      if [[ -s $changes ]]; then version=$TARGET_VERSION; id=dddddddd-dddd-dddd-dddd-dddddddddddd; fi
       if [[ -f $changes.preview && $scenario == race ]]; then id=$previous_id; fi
       echo "[{\"id\":\"$id\",\"versions\":[{\"version_id\":\"$version\",\"percentage\":100}]}]" ;;
     'versions upload') echo "{\"type\":\"version-upload\",\"worker_name\":\"camille-bot\",\"version_id\":\"$TARGET_VERSION\"}" > "$WRANGLER_OUTPUT_FILE_PATH" ;;
@@ -57,3 +60,4 @@ expect_refusal OPERATION=deploy slack_status=200
 expect_refusal OPERATION=rollback scenario=race
 expect_refusal OPERATION=rollback EXPECTED_DEPLOYMENT=wrong
 expect_refusal OPERATION=rollback TARGET_VERSION=malformed
+expect_refusal OPERATION=deploy scenario=interrupted

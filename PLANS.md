@@ -21,3 +21,5 @@ Phase 1 used the workflow dependency versions. TypeScript built, 181 tests passe
 Phase 2 uses Node 24.24.0 and pnpm 10.33.0. A clean export passed frozen installation and `pnpm check`, including 181 Jest tests, generated types, separate Worker and test builds, type-aware promise checks and a dry-run bundle. Actionlint passed. Offline release simulations covered promotion, rollback, push rejection, stale main, stale deployment, preview failure and malformed input. No production operation was performed.
 
 The Worker uses Node compatibility for crypto, so Worker types include Node while Jest globals remain test-only. Phase 3 must close the missing-signature path, remove request-body logging and move the existing karma token lookup into typed configuration. The release smoke test checks a stale timestamp. It does not prove missing-header rejection. Review production variable values before authorizing any release.
+
+During review, a simulated interrupted transfer returned the expected HTTP status and still allowed promotion. The release script now checks that both HTTP transfers finish successfully. The regression test failed before the fix and passed afterward.
