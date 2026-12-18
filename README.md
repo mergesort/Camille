@@ -32,86 +32,42 @@ Camille is an extensible Slack bot designed to enhance community management and 
 - Comprehensive command documentation
 - Organized by feature category
 
-## Getting Started
+## Getting started
 
-### Prerequisites
-- Node.js (latest LTS version)
-- npm
-- A Slack workspace where you can create apps
+Use the Node version in `.nvmrc` and pnpm 10.33.0 as pinned in `package.json`. Run commands at the repository root. Tests and dry runs require no Slack or Cloudflare credentials.
 
-### Installation
-
-1. Clone the repository:
-```bash
+```sh
 git clone https://github.com/mergesort/Camille.git
-cd Camille/camille-bot
+cd Camille
+nvm install
+corepack enable pnpm
+pnpm install --frozen-lockfile
+pnpm check
 ```
 
-2. Install dependencies:
-```bash
-npm install --ignore-scripts --no-save wrangler@4.168.0 @cloudflare/workers-types@5.20261123.1
-```
-
-3. Create your configuration files:
-```bash
-cp .dev.vars.example .dev.vars
-cp wrangler.toml.example.toml wrangler.dev.toml
-```
-
-4. Edit required configuration values:
-
-- `API_HOST`: The host URL for the API
-- `LOST_HOURS_CHANNEL_ID`: (Optional) Channel ID for lost-hours tracking feature
-- `SLACK_API_TOKEN`: Slack Bot User OAuth Token
-- `SLACK_BOT_ID`: The bot's Slack User ID
-- `SLACK_COMMUNITY_ID`: Your Slack workspace ID
-- `SLACK_SIGNING_SECRET`: Slack signing secret for request verification
-
-5. Set up your development environment:
-```bash
-npm run setup-dev-kv
-```
-
-6. Start the development server:
-
-```bash
-npm run dev-local
-```
-
-For more detailed instructions, see: [Local Testing](/project_docs/local_testing.md)
-
-## Documentation
-
-Detailed documentation is available in the `project_docs` directory:
-- [Running Documentation](./project_docs/documentation.md)
-- [Local Testing Guide](./project_docs/local_testing.md)
-- [Cloudflare Deployment Guide](./project_docs/cloudflare_deployment.md)
-
-## Development
-
-### Running Tests
-```bash
-# Run all tests
-npm test
-
-# Run specific test suites
-npm test -- --testPathPattern=link-tracking
-npm test -- --testPathPattern=karma
-```
-
-### Local Development
-For local development with real Slack events:
-```bash
-npm run dev-local
-```
-
-### Deployment
-
-Pull requests and merges validate the Worker. Only an authorized manual run on main can publish it. Follow the [release guide](./project_docs/cloudflare_deployment.md).
+If you manage Node without nvm, select the version in `.nvmrc` first. If Corepack is unavailable, install the pinned pnpm version separately.
 
 ## Contributing
 
-Run `npm run build` and `npm test -- --runInBand` in `camille-bot/` before opening a pull request. Include the behavior you verified and update the relevant guide in `project_docs/`.
+Run `pnpm check` before opening a PR. It checks project links, formatting, lint rules, generated types, Worker and test TypeScript, Jest, simulated releases and the Worker bundle. GitHub Actions runs this gate and validates workflow syntax. Include the behavior you verified in your PR.
+
+| Task | Command |
+| --- | --- |
+| Run Jest or watch tests | `pnpm test` or `pnpm test:watch` |
+| Run one feature suite | `pnpm test --testPathPatterns=karma` |
+| Check types | `pnpm typecheck` |
+| Lint or fix | `pnpm lint` or `pnpm lint:fix` |
+| Format or verify | `pnpm format` or `pnpm format:check` |
+| Refresh bindings after editing Wrangler config | `pnpm types:generate` |
+| Bundle without publishing | `pnpm build` |
+
+Commit the root lockfile after changing dependencies. Dependabot proposes monthly updates, grouping minor and patch changes separately for pnpm and Actions. Review major upgrades individually. Regenerate bindings after updating Wrangler.
+
+## Local development and releases
+
+Run `pnpm dev` for a local Worker with simulated KV. For Slack testing, follow the [local setup guide](project_docs/local_testing.md) with an isolated test workspace. See the [feature guide](project_docs/documentation.md) for behavior.
+
+Merging to main validates the Worker. Production deployment and rollback require [explicit GitHub Actions dispatch](project_docs/cloudflare_deployment.md).
 
 ## License
 
