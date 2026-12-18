@@ -185,11 +185,8 @@ npm test -- --testPathPattern=karma
 ```
 
 ### Deployment
-Deploy to Cloudflare Workers:
 
-```bash
-npm run deploy
-```
+Pull requests and merges validate the Worker. Only an authorized manual run on main can publish it. Follow the [release guide](./cloudflare_deployment.md).
 
 ## Security Considerations
 - Slack request signatures are verified to prevent spoofing

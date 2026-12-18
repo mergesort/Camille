@@ -49,7 +49,7 @@ cd Camille/camille-bot
 
 2. Install dependencies:
 ```bash
-npm install
+npm install --ignore-scripts --no-save wrangler@4.168.0 @cloudflare/workers-types@5.20261123.1
 ```
 
 3. Create your configuration files:
@@ -106,14 +106,12 @@ npm run dev-local
 ```
 
 ### Deployment
-Deploy to Cloudflare Workers:
-```bash
-npm run deploy
-```
+
+Pull requests and merges validate the Worker. Only an authorized manual run on main can publish it. Follow the [release guide](./project_docs/cloudflare_deployment.md).
 
 ## Contributing
 
-Contributions are welcome! Please feel free to submit a pull request.
+Run `npm run build` and `npm test -- --runInBand` in `camille-bot/` before opening a pull request. Include the behavior you verified and update the relevant guide in `project_docs/`.
 
 ## License
 

@@ -1,0 +1,10 @@
+{
+  "name": "camille-project",
+  "private": true,
+  "scripts": {
+    "agents": "dotagents"
+  },
+  "devDependencies": {
+    "@iannuttall/dotagents": "0.1.3"
+  }
+}

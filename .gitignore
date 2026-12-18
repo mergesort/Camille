@@ -20,7 +20,9 @@ build/
 .env.*
 
 # Editor and IDE files
-.cursor/
+.cursor/*
+!.cursor/commands
+!.cursor/skills
 .cursorignore
 .cursorindexingignore
 .vscode/
@@ -57,6 +59,11 @@ coverage/
 yarn.lock
 package-lock.json
 pnpm-lock.yaml
+!/package-lock.json
+!/camille-bot/package-lock.json
+
+# Wrangler-generated runtime types are part of the Worker contract.
+!/camille-bot/worker-configuration.d.ts
 camille-bot/.dev.vars
 camille-bot/wrangler.toml
 camille-bot/wrangler.dev.toml
@@ -64,3 +71,6 @@ camille-bot/wrangler.dev.toml
 # Claude Code specific files
 CLAUDE.local.md
 .claude/**/*.local.*
+
+# dotagents keeps local rollback manifests here; canonical assets live beside it.
+.agents/backup/
