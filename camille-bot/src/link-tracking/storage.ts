@@ -39,7 +39,7 @@ function legacyKeyFor(normalizedUrl: string) {
  * Store one immutable record per Slack message. Retries reuse the same key, while
  * simultaneous shares use different keys and cannot overwrite one another.
  */
-export async function storeLink(url: string, data: LinkData, storage: KVStore): Promise<void> {
+export async function storeLink(url: string, data: LinkData, storage: KVStore): Promise<boolean> {
   // A late write must expire before the marker recorded when the message was deleted.
   const postedAt = Math.floor(Number(data.messageId));
   const now = Math.floor(Date.now() / 1000);
@@ -49,7 +49,7 @@ export async function storeLink(url: string, data: LinkData, storage: KVStore): 
     postedAt > now ||
     expiration <= now + MIN_KV_EXPIRATION_SECONDS
   ) {
-    return;
+    return false;
   }
 
   await storage.set(
@@ -57,6 +57,7 @@ export async function storeLink(url: string, data: LinkData, storage: KVStore): 
     data,
     { expiration },
   );
+  return true;
 }
 
 /**

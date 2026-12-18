@@ -128,7 +128,7 @@ The eight switches in `vars.FEATURES` apply to one workspace per deployment. Set
 
 Camille verifies the signature over the original bytes before parsing JSON. A missing signing secret returns 503. Missing, invalid or stale signatures return 401. Signed callbacks need the configured workspace ID. Only Slack’s signed URL challenge can omit it.
 
-Camille acknowledges callbacks while the Worker finishes processing them with `waitUntil`. A failed Slack notification doesn’t cancel unrelated writes. Cloudflare logs include event IDs and recognized retry information. The old diagnostic routes are gone.
+Camille acknowledges callbacks while the Worker finishes processing them with `waitUntil`. A failed Slack notification doesn’t cancel unrelated writes. Cloudflare samples 10% of requests. For a sampled callback, follow the Slack event ID from acknowledgement through feature decisions, completed Slack sends and background processing time. Link logs identify links by position within the message and report deletion counts. They omit message text, URLs and raw error details. The old diagnostic routes are gone.
 
 Shares and deletions have separate message-specific `link-entry:` keys. A share expires one week after the Slack message was posted, even if a retry writes it later. Deletion markers last a week from deletion. Camille also reads older `link:` records until they expire. When Slack marks a retry, Camille can finish recording the link without posting another context reply. KV is eventually consistent, so another Worker may briefly see an older result.
 

@@ -41,3 +41,5 @@ Review caught a mixed greeting and link where the greeting short-circuited histo
 A failed history listing let a retry overwrite a known deletion, and a delayed share could outlive its deletion marker. Both regressions failed on the previous code. Camille now checks each message independently and expires shares a week after posting. The local check passed all 248 tests, including the KV expiration boundary and failed marker reads. KV can still return stale results during propagation.
 
 Simplified link processing and separated reply formatting from storage. A regression test showed one rejected deletion could end background processing while a second write was pending. Camille now waits for each deletion. A temporary comparison matched the prior replies, URLs, KV keys and expirations across 1,344 cases. Both earlier deletion reproductions and all 248 tests passed.
+
+Restored verbose Slack delivery and link diagnostics. A signed local Worker deletion produced six correlated entries with a successful KV marker and no private URL marker. The local check passed all 249 tests. Cloudflare sampling stays at 10%. No live Slack or production operations ran.

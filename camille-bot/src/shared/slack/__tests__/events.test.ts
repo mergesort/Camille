@@ -324,7 +324,9 @@ describe('signed feature dispatch', () => {
 
   test('logs the authenticated event ID without message text, raw retries or Slack errors', async () => {
     const log = jest.spyOn(console, 'log').mockImplementation(() => {});
-    fetchMock.mockRejectedValueOnce(new Error('private-failure'));
+    fetchMock.mockRejectedValueOnce(
+      Object.assign(new Error('private-failure'), { name: 'private-name' }),
+    );
     const request = createSignedRequest(
       JSON.stringify({
         event_id: 'Ev123',
@@ -338,9 +340,68 @@ describe('signed feature dispatch', () => {
     const lines = log.mock.calls.map(([line]) => JSON.parse(line));
     expect(lines).toContainEqual(expect.objectContaining({ eventId: 'Ev123', retryNum: 1 }));
     expect(lines).toContainEqual(
-      expect.objectContaining({ message: 'Failed to send auto-response' }),
+      expect.objectContaining({ eventId: 'Ev123', message: 'Failed to send auto-response' }),
     );
     expect(JSON.stringify(lines)).not.toMatch(/private-|x\.com|test-token|test-signing-secret/);
+  });
+
+  test('traces link replies and deletions by event without logging the links', async () => {
+    const log = jest.spyOn(console, 'log').mockImplementation(() => {});
+    const eventLogger = new CloudflareLogger('test');
+    const share = { ...message, text: '<https://example.com/private-path>' };
+    const linkStorage = {
+      ...options.storage,
+      get: jest.fn().mockImplementation(async (key: string) =>
+        key.startsWith('link:')
+          ? {
+              channelId: message.channel,
+              messageId: '1712345610.000001',
+              thread_ts: '1712345600.000001',
+            }
+          : null,
+      ),
+    };
+    for (const [event_id, event] of [
+      ['EvShare', share],
+      [
+        'EvDelete',
+        {
+          channel: message.channel,
+          type: 'message',
+          subtype: 'message_deleted',
+          previous_message: share,
+        },
+      ],
+    ]) {
+      const request = createSignedRequest(
+        JSON.stringify({
+          type: 'event_callback',
+          team_id: options.config.slackCommunityId,
+          event_id,
+          event,
+        }),
+      );
+      await handleSlackEvent(request, { ...options, logger: eventLogger, storage: linkStorage });
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(options.storage.set).toHaveBeenCalledTimes(2);
+    const lines = log.mock.calls.map(([line]) => JSON.parse(line));
+    expect(lines).toContainEqual(
+      expect.objectContaining({ eventId: 'EvShare', threaded: true, linkIndex: 0 }),
+    );
+    expect(lines).toContainEqual(
+      expect.objectContaining({ eventId: 'EvShare', message: 'Sent link context response' }),
+    );
+    expect(lines).toContainEqual(
+      expect.objectContaining({
+        eventId: 'EvDelete',
+        message: 'Link deletion complete',
+        deletedCount: 1,
+      }),
+    );
+    expect(JSON.stringify(lines)).not.toMatch(
+      /private-path|example\.com|slack\.com|test-token|test-signing-secret|1712345610/,
+    );
   });
 
   test('a signed challenge with an explicit foreign workspace is rejected', async () => {

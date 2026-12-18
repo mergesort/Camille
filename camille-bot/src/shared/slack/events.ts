@@ -33,7 +33,7 @@ export async function handleSlackEvent(
   options: SlackEventHandlerOptions,
   ctx?: Pick<ExecutionContext, 'waitUntil'>,
 ): Promise<Response> {
-  const { logger, config } = options;
+  const { config } = options;
 
   const secret = config.slackSigningSecret;
   if (!secret) return new Response('Service unavailable', { status: 503 });
@@ -41,6 +41,7 @@ export async function handleSlackEvent(
   const timestamp = request.headers.get('x-slack-request-timestamp');
   const raw = new Uint8Array(await request.arrayBuffer());
   if (!signature || !timestamp || !verifySlackSignature(signature, timestamp, raw, secret)) {
+    options.logger.warn('Failed Slack signature verification');
     return new Response('Invalid signature', { status: 401 });
   }
 
@@ -58,14 +59,23 @@ export async function handleSlackEvent(
     (!verification || 'team_id' in body) &&
     (!config.slackCommunityId || body['team_id'] !== config.slackCommunityId)
   ) {
+    options.logger.warn('Rejected Slack workspace');
     return new Response('Forbidden', { status: 403 });
   }
-  if (verification) return challenge(body['challenge']);
+  if (verification) {
+    options.logger.debug('Handling Slack URL verification');
+    return challenge(body['challenge']);
+  }
   const event = body['event'];
   if (body['type'] !== 'event_callback' || !record(event)) return new Response('Ignored');
 
   const retry = request.headers.get('x-slack-retry-num');
   const reason = request.headers.get('x-slack-retry-reason');
+  const eventId = body['event_id'];
+  const logger =
+    typeof eventId === 'string' && /^Ev[A-Za-z0-9]+$/.test(eventId)
+      ? (options.logger.forEvent?.(eventId) ?? options.logger)
+      : options.logger;
   logger.info('Authenticated Slack event', {
     retryNum: retry && /^\d{1,3}$/.test(retry) ? Number(retry) : null,
     retryReason:
@@ -80,17 +90,18 @@ export async function handleSlackEvent(
       ].includes(reason)
         ? reason
         : null,
-    eventId:
-      typeof body['event_id'] === 'string' && /^Ev[A-Za-z0-9]+$/.test(body['event_id'])
-        ? body['event_id']
-        : undefined,
   });
 
-  const work = dispatch(event, options, retry !== null).catch(() =>
-    logger.error('Slack event failed'),
-  );
-  if (ctx) ctx.waitUntil(work);
-  else await work;
+  const start = Date.now();
+  const work = dispatch(event, { ...options, logger }, retry !== null)
+    .catch(() => logger.error('Slack event failed'))
+    .finally(() =>
+      logger.debug('Finished Slack event processing', { durationMs: Date.now() - start }),
+    );
+  if (ctx) {
+    ctx.waitUntil(work);
+    logger.debug('Scheduled Slack event and returning acknowledgement');
+  } else await work;
   return new Response('Event received');
 }
 
@@ -122,8 +133,8 @@ async function dispatch(
     return;
 
   if (type === 'message' && subtype === 'message_deleted') {
+    if (!features.linkTracking) return;
     if (
-      features.linkTracking &&
       record(previous) &&
       typeof previous['text'] === 'string' &&
       typeof previous['ts'] === 'string'
@@ -133,7 +144,7 @@ async function dispatch(
         storage,
         logger,
       );
-    }
+    } else logger.debug('Skipping deletion without original message');
     return;
   }
   if (!token) {
@@ -158,8 +169,11 @@ async function dispatch(
         }
       }),
     );
-    if (Object.keys(unfurls).length)
+    const unfurlCount = Object.keys(unfurls).length;
+    if (unfurlCount) {
       await sendSlackUnfurl({ channel, ts: messageTs, unfurls, token });
+      logger.info('Sent Bluesky unfurls', { unfurlCount });
+    }
     return;
   }
   if (
@@ -188,6 +202,7 @@ async function dispatch(
     const help = await attempt('Help failed', () => processHelpCommand(text, logger, config));
     if (help?.response) {
       await sendSlackEphemeralMessage({ channel, user, token, text: help.response });
+      logger.debug('Sent ephemeral help response');
       return;
     }
   }
@@ -197,11 +212,15 @@ async function dispatch(
       attempt('Greeting failed', async () => {
         const greeting = await processGreeting(text, user, logger, config);
         if (greeting.isGreeting && greeting.shouldAddReaction) {
-          await attempt('Wave failed', () =>
-            addSlackReaction({ channel, token, timestamp: ts, reaction: 'wave' }),
-          );
+          await attempt('Wave failed', async () => {
+            await addSlackReaction({ channel, token, timestamp: ts, reaction: 'wave' });
+            logger.debug('Added wave reaction');
+          });
         }
-        if (greeting.response) await sendSlackMessage({ ...reply, text: greeting.response });
+        if (greeting.response) {
+          await sendSlackMessage({ ...reply, text: greeting.response });
+          logger.debug('Sent greeting response');
+        }
       }),
     );
   }
@@ -209,20 +228,25 @@ async function dispatch(
     tasks.push(
       attempt('Failed to send auto-response', async () => {
         const result = await processMessageForAutoResponse(text, user, logger, features);
-        if (result.shouldRespond && result.response)
+        if (result.shouldRespond && result.response) {
           await sendSlackMessage({
             ...reply,
             text: result.response,
             unfurl_links: false,
             unfurl_media: false,
           });
+          logger.debug('Sent auto-response');
+        }
       }),
     );
   if (features.lostHours)
     tasks.push(
       attempt('Lost hours failed', async () => {
         const result = await processLostHoursMessage(text, user, channel, logger, config);
-        if (result.response) await sendSlackMessage({ ...reply, text: result.response });
+        if (result.response) {
+          await sendSlackMessage({ ...reply, text: result.response });
+          logger.debug('Sent lost-hours response');
+        }
       }),
     );
   if (features.karma)
@@ -231,16 +255,19 @@ async function dispatch(
         const result = await processKarmaMessage(text, user, storage, logger, config);
         const response = result.response;
         if (response)
-          await attempt('Failed to send karma response', () =>
-            sendSlackMessage({
+          await attempt('Failed to send karma response', async () => {
+            await sendSlackMessage({
               channel,
               token,
               text: response,
               ...(thread ? { thread_ts: thread } : {}),
-            }),
-          );
-        if (result.selfKarmaAttempt)
+            });
+            logger.debug('Sent karma response');
+          });
+        if (result.selfKarmaAttempt) {
           await addSlackReaction({ channel, token, timestamp: ts, reaction: 'blob-lol' });
+          logger.debug('Added self-karma reaction');
+        }
       }),
     );
   if (features.linkTracking)
@@ -252,7 +279,10 @@ async function dispatch(
           logger,
           { suppressContextResponse: retry },
         );
-        if (result.response) await sendSlackMessage({ ...reply, text: result.response });
+        if (result.response) {
+          await sendSlackMessage({ ...reply, text: result.response });
+          logger.debug('Sent link context response');
+        }
       }),
     );
   await Promise.all(tasks);

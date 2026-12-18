@@ -59,6 +59,7 @@ export async function processMessageLinks(
   const processingKey = `${message.channel}\0${message.ts}`;
   const activeProcessing = activeMessageProcessing.get(processingKey);
   if (activeProcessing) {
+    logger.debug('Joining concurrent link processing');
     const result = await activeProcessing;
     return { linksFound: result.linksFound };
   }
@@ -80,12 +81,14 @@ async function processMessageLinksOnce(
   options: LinkProcessingOptions,
 ): Promise<LinkProcessingResult> {
   const linksFound = extractLinks(message.text);
+  logger.debug('Extracted message links', { linkCount: linksFound.length });
   if (!linksFound.length) return { linksFound };
 
   // Slack can display the same URL several ways. Only write each KV key once.
   const uniqueLinks = new Map(linksFound.map((url) => [normalizeUrl(url), url]));
   const responses = await Promise.all(
-    [...uniqueLinks].map(async ([normalizedUrl, url]) => {
+    [...uniqueLinks].map(async ([normalizedUrl, url], linkIndex) => {
+      const meta = { linkIndex };
       const needsContext =
         !options.suppressContextResponse &&
         !ALLOWLISTED_HOSTS.some((host) => normalizedUrl.startsWith(host));
@@ -99,13 +102,17 @@ async function processMessageLinksOnce(
         logger.error(
           'Failed to check link share',
           processed.reason instanceof Error ? processed.reason : undefined,
+          meta,
         );
         return;
       }
-      if (processed.value) return;
+      if (processed.value) {
+        logger.debug('Skipping previously recorded share or deletion', meta);
+        return;
+      }
 
       try {
-        await storeLink(
+        const stored = await storeLink(
           normalizedUrl,
           {
             url,
@@ -117,17 +124,37 @@ async function processMessageLinksOnce(
           },
           storage,
         );
+        logger.debug(stored ? 'Stored link share' : 'Skipped share outside retention window', meta);
       } catch (error) {
-        logger.error('Failed to store link', error instanceof Error ? error : undefined);
+        logger.error('Failed to store link', error instanceof Error ? error : undefined, meta);
       }
       if (history.status === 'rejected') {
         logger.error(
           'Failed to read link history',
           history.reason instanceof Error ? history.reason : undefined,
+          meta,
         );
         return;
       }
-      return history.value ? formatLinkContext(message, history.value) : undefined;
+      if (!needsContext) {
+        logger.debug(
+          options.suppressContextResponse
+            ? 'Skipped link context on retry'
+            : 'Skipped allowlisted link context',
+          meta,
+        );
+        return;
+      }
+      if (!history.value) {
+        logger.debug('No previous link share', meta);
+        return;
+      }
+      const context = formatLinkContext(message, history.value);
+      logger.debug(context ? 'Prepared link context' : 'Skipped context for same message', {
+        linkIndex,
+        threaded: Boolean(history.value.thread_ts),
+      });
+      return context;
     }),
   );
 
@@ -185,13 +212,20 @@ export async function processMessageDeletion(
   logger: Logger,
 ): Promise<void> {
   const urls = new Set(extractLinks(message.text).map(normalizeUrl));
+  logger.debug('Processing deleted message links', { linkCount: urls.size });
+  let deletedCount = 0;
   await Promise.all(
-    [...urls].map(async (url) => {
+    [...urls].map(async (url, linkIndex) => {
       try {
         await recordLinkDeletion(url, message.channel, message.ts, storage);
+        deletedCount++;
+        logger.debug('Recorded link deletion', { linkIndex });
       } catch (error) {
-        logger.error('Failed to record link deletion', error instanceof Error ? error : undefined);
+        logger.error('Failed to record link deletion', error instanceof Error ? error : undefined, {
+          linkIndex,
+        });
       }
     }),
   );
+  logger.debug('Link deletion complete', { linkCount: urls.size, deletedCount });
 }

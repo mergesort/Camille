@@ -16,6 +16,7 @@ export enum LogLevel {
 }
 
 export interface Logger {
+  forEvent?(eventId: string): Logger;
   debug(message: string, meta?: Record<string, unknown>): void;
   info(message: string, meta?: Record<string, unknown>): void;
   warn(message: string, meta?: Record<string, unknown>): void;
@@ -23,10 +24,13 @@ export interface Logger {
 }
 
 export class CloudflareLogger implements Logger {
-  private context: string;
+  constructor(
+    private readonly context: string,
+    private readonly eventId?: string,
+  ) {}
 
-  constructor(context: string) {
-    this.context = context;
+  forEvent(eventId: string): CloudflareLogger {
+    return new CloudflareLogger(this.context, eventId);
   }
 
   debug(message: string, meta?: Record<string, unknown>): void {
@@ -55,13 +59,15 @@ export class CloudflareLogger implements Logger {
     const logData: Record<string, unknown> = {
       level,
       context: this.context,
+      eventId: this.eventId,
       message,
       timestamp: new Date().toISOString(),
     };
     for (const key of [
       'retryNum',
       'retryReason',
-      'eventId',
+      'deletedCount',
+      'linkIndex',
       'status',
       'durationMs',
       'linkCount',
@@ -72,7 +78,18 @@ export class CloudflareLogger implements Logger {
       const value = meta?.[key];
       if (typeof value === 'number' || typeof value === 'string') logData[key] = value;
     }
-    if (error) logData['errorType'] = error.name;
+    if (typeof meta?.['threaded'] === 'boolean') logData['threaded'] = meta['threaded'];
+    if (error) {
+      logData['errorType'] = [
+        'TypeError',
+        'SyntaxError',
+        'AbortError',
+        'TimeoutError',
+        'MissingScopeError',
+      ].includes(error.name)
+        ? error.name
+        : 'Error';
+    }
     console.log(JSON.stringify(logData));
   }
 }
