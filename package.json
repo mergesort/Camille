@@ -2,9 +2,32 @@
   "name": "camille-project",
   "private": true,
   "scripts": {
-    "agents": "dotagents"
+    "agents": "dotagents",
+    "dev": "pnpm --dir camille-bot dev",
+    "dev-local": "pnpm --dir camille-bot dev-local",
+    "deploy:dry-run": "pnpm --dir camille-bot deploy:dry-run",
+    "types:generate": "pnpm --dir camille-bot types:generate",
+    "types:check": "pnpm --dir camille-bot types:check",
+    "test": "pnpm --dir camille-bot test --runInBand",
+    "typecheck": "pnpm --dir camille-bot typecheck",
+    "build": "pnpm --dir camille-bot build",
+    "test:watch": "pnpm --dir camille-bot test --watch",
+    "format": "oxfmt --write .",
+    "format:check": "oxfmt --check .",
+    "lint": "oxlint --deny-warnings && oxlint --type-aware -A all -D typescript/no-floating-promises -D typescript/no-misused-promises",
+    "lint:fix": "oxlint --fix",
+    "agents:check": "bash scripts/check-agents.sh",
+    "check": "bash scripts/check-dev-vars.sh && pnpm agents:check && pnpm format:check && pnpm lint && pnpm types:check && pnpm typecheck && pnpm test && pnpm test:release && pnpm build",
+    "test:release": "bash scripts/release.test.sh"
   },
   "devDependencies": {
-    "@iannuttall/dotagents": "0.1.3"
-  }
+    "@iannuttall/dotagents": "0.1.3",
+    "oxfmt": "0.83.0",
+    "oxlint": "1.98.0",
+    "oxlint-tsgolint": "7.1.2000"
+  },
+  "engines": {
+    "node": "24.x"
+  },
+  "packageManager": "pnpm@10.33.0"
 }

@@ -19,7 +19,7 @@ export function isBareDomainUrl(url: string): boolean {
   }
 
   if (candidate.includes('|')) {
-    candidate = candidate.split('|')[0].trim();
+    candidate = candidate.slice(0, candidate.indexOf('|')).trim();
   }
 
   try {

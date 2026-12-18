@@ -1,14 +1,13 @@
 # Releasing Camille
 
-The [Deploy Camille workflow](../.github/workflows/deploy.yml) owns production. Pull requests and pushes to main build, test and dry-run the Worker without Cloudflare credentials.
+The [Camille workflow](../.github/workflows/deploy.yml) validates every PR and push to main. Its default manual operation, `validate`, also leaves production untouched. Only the release step receives the GitHub secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Keep Slack secrets on the Worker. Review the [tracked bindings](../camille-bot/wrangler.jsonc) before release.
 
-1. Obtain explicit release approval for the reviewed main commit. Confirm that main still points at that commit and that validation passed.
-2. In GitHub Actions, choose **Deploy Camille**, select **Run workflow** on **main** and enable **Publish to production after validation**. Leaving it off runs validation only.
-3. Confirm the run used the approved SHA. Record the deployed version from the publish step and check that GET / returns `Camille Bot is running!`. Verify a signed Slack interaction in the intended workspace.
+1. Obtain explicit approval for the main commit or rollback target. Confirm the current deployment serves one version at 100%. Record its deployment and version UUIDs from Cloudflare or the last successful job summary.
+2. In GitHub Actions choose **Camille → Run workflow** on **main**. Select **deploy** for the approved commit. For **rollback**, supply the full target version UUID and the current deployment UUID in `expected_deployment_id`. A rollback requires its own approval.
+3. The workflow checks the account and preview, verifies main and the active deployment again, then changes traffic. Both operations share the production lock. Version promotion does not change routes or triggers.
+4. Check the job summary for the active version, deployment ID and smoke tests. Verify a Slack interaction in the intended workspace and record the result.
 
-The workflow reads `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` from GitHub Actions secrets. The [production configuration](../.github/wrangler.toml) preserves existing Worker variables. Keep Slack secrets on the Worker.
-
-If verification fails, stop and inspect the workflow and Cloudflare logs. For rollback, revert the faulty change through a reviewed PR and obtain explicit approval to dispatch the restored main revision. Never publish from a laptop.
+If a check fails after promotion, inspect the active deployment before taking further action. A failed run can already have changed traffic. No automatic rollback occurs. If a historical version has no preview, revert through a reviewed PR and obtain approval to deploy it. Never publish from a laptop.
 
 ## Configuring a separate installation
 

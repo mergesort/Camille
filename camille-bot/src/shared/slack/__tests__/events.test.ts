@@ -55,7 +55,7 @@ describe('clean link replies', () => {
     expect(options.storage.set).toHaveBeenCalledWith(
       expect.stringMatching(/^link:/),
       expect.objectContaining({ url: 'https://x.com/user/status/1?a=abc' }),
-      expect.anything()
+      expect.anything(),
     );
   });
 
@@ -68,13 +68,13 @@ describe('clean link replies', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(options.logger.error).toHaveBeenCalledWith(
       'Failed to send auto-response',
-      expect.objectContaining({ message: expect.stringContaining(reason) })
+      expect.objectContaining({ message: expect.stringContaining(reason) }),
     );
     expect(options.logger.debug).not.toHaveBeenCalledWith('Sent auto-response', expect.anything());
     expect(options.storage.set).toHaveBeenCalledWith(
       expect.stringMatching(/^link:/),
       expect.objectContaining({ url: 'https://x.com/user/status/1?a=abc' }),
-      expect.anything()
+      expect.anything(),
     );
   });
 
@@ -91,11 +91,11 @@ describe('clean link replies', () => {
     expect(options.storage.set).toHaveBeenCalledWith(
       expect.stringMatching(/^link:/),
       expect.objectContaining({ url: 'https://x.com/user/status/1?a=abc' }),
-      expect.anything()
+      expect.anything(),
     );
     expect(options.logger.error).toHaveBeenCalledWith(
       'Failed to send karma response',
-      expect.objectContaining({ message: expect.stringContaining('ratelimited') })
+      expect.objectContaining({ message: expect.stringContaining('ratelimited') }),
     );
   });
 

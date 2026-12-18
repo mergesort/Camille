@@ -4,7 +4,7 @@
  * A unified logging system that works both locally and in production.
  * - In development: Logs appear in the terminal
  * - In production: Logs appear in the Cloudflare dashboard
- * 
+ *
  * Uses structured JSON format for consistent parsing and filtering.
  */
 
@@ -55,7 +55,7 @@ export class CloudflareLogger implements Logger {
     };
 
     if (error) {
-      logData.error = {
+      logData['error'] = {
         message: error.message,
         stack: error.stack,
         name: error.name,
@@ -67,4 +67,4 @@ export class CloudflareLogger implements Logger {
     // - In production: Logs appear in Cloudflare dashboard
     console.log(JSON.stringify(logData));
   }
-} 
+}

@@ -19,7 +19,7 @@ This file contains durable guidance for agents working in this repository. See h
 ## Agent Configuration
 
 - `AGENTS.md` is the canonical instruction format. `CLAUDE.md` compatibility files are relative symlinks to the nearest `AGENTS.md`; edit the target, not the symlink.
-- The links are committed. In an interactive terminal, select Project folder with `npm run agents` from the repository root to apply or repair dotagents project links.
+- The links are committed. In an interactive terminal, select Project folder with `pnpm agents` from the repository root to apply or repair dotagents project links.
 - Treat `.agents/` as the source of truth for portable commands, hooks, and skills. Do not edit generated client directories such as `.claude/`, `.codex/`, `.cursor/`, or `.github/skills` directly.
 - Current project links cover Claude, Codex, Cursor, GitHub Copilot skills, Factory, OpenCode, and Gemini. Amp was selected, but dotagents 0.1.3 produced no Amp-specific project link. Repository rule files remain explicit because dotagents project scope does not link them.
 
@@ -45,17 +45,15 @@ Workspace rejection and immutable link records are planned for phase 3. Verify c
 
 ## Safety and Validation
 
-- Never commit Slack credentials, Cloudflare credentials, or `.dev.vars`. Keep non-secret production bindings in `.github/wrangler.toml` so CI deployments are reproducible.
+- Never commit Slack credentials, Cloudflare credentials, or `.dev.vars`. Keep non-secret production bindings in `camille-bot/wrangler.jsonc` so CI deployments are reproducible.
 - Preserve unrelated working-tree changes and avoid destructive Git operations.
 - GitHub Actions is the exclusive production writer. Do not deploy or roll back directly with Wrangler or the Cloudflare dashboard; dispatch `.github/workflows/deploy.yml` so every production mutation shares its concurrency lock.
 - A deployment or rollback requires explicit authorization. Record the active version and live verification in `PLANS.md` or the CI job summary.
 
-## Root Commands
+## Root commands
 
-- Install agent tooling: `npm ci`
-- Configure or repair agent links: `npm run agents`
-- Install Worker dependencies: `npm --prefix camille-bot install --ignore-scripts --no-save wrangler@4.168.0 @cloudflare/workers-types@5.20261123.1`
-- Test Worker: `npm --prefix camille-bot test -- --runInBand`
-- Build Worker: `npm --prefix camille-bot run build`
-- Follow the shared `camille-check` skill. Before handing off substantial work, run Code Review, Test Audit and Deslop. If a global skill is unavailable, perform its checks manually and report the gap.
-- Develop locally: `npm --prefix camille-bot run dev-local`
+- Install with `pnpm install --frozen-lockfile`. Use the versions in `.nvmrc` and `package.json`.
+- Repair links with `pnpm agents` and verify with `pnpm agents:check`.
+- Use `pnpm dev` for local development and `pnpm test` for Jest.
+- Regenerate tracked bindings with `pnpm types:generate` after updating Wrangler, bindings or the secret-name template.
+- Run `pnpm check` before review. Follow the shared `camille-check` skill. Run Code Review, Test Audit and Deslop for substantial changes. If a global skill is unavailable, perform its checks manually and report the gap.
