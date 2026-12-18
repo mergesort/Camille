@@ -23,7 +23,9 @@ curl() {
 pnpm() {
   local id=aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa version=$previous_id
   case "$3 $4" in
-    'whoami '*) echo '{"loggedIn":true,"accounts":[{"id":"test"}]}' ;;
+    'whoami '*)
+      touch "$changes.whoami"
+      echo '{"loggedIn":true,"accounts":[{"id":"test"},{"id":"other"}]}' ;;
     'deployments list')
       if [[ -s $changes ]]; then version=$TARGET_VERSION; id=dddddddd-dddd-dddd-dddd-dddddddddddd; fi
       if [[ -f $changes.preview && $scenario == race ]]; then id=$previous_id; fi
@@ -37,7 +39,14 @@ pnpm() {
     *) return 1 ;;
   esac
 }
-export -f git curl pnpm
+# The test token can access both accounts, but only "test" has the production fingerprint.
+shasum() {
+  case "$(cat)" in
+    test) echo '96b1ea5d7db346c5d1a69217a3be57e8e3fce7f99ed2331db095224133463422  -' ;;
+    *) echo 'different  -' ;;
+  esac
+}
+export -f git curl pnpm shasum
 export scenario=normal
 export TMPDIR=$tmp
 for operation in deploy rollback; do
@@ -61,3 +70,8 @@ expect_refusal OPERATION=rollback scenario=race
 expect_refusal OPERATION=rollback EXPECTED_DEPLOYMENT=wrong
 expect_refusal OPERATION=rollback TARGET_VERSION=malformed
 expect_refusal OPERATION=deploy scenario=interrupted
+for operation in deploy rollback; do
+  rm -f "$changes.whoami"
+  expect_refusal OPERATION="$operation" CLOUDFLARE_ACCOUNT_ID=other
+  [[ ! -e $changes.whoami ]] || exit 1
+done

@@ -34,6 +34,7 @@ check_main() {
   [[ ${head%%[[:space:]]*} == "$GITHUB_SHA" ]] || { echo 'main advanced, refusing release' >&2; exit 1; }
 }
 
+bash "$(dirname "$0")/check-account.sh"
 wrangler whoami --account "$CLOUDFLARE_ACCOUNT_ID" --json |
   jq -e --arg id "$CLOUDFLARE_ACCOUNT_ID" '.loggedIn and any(.accounts[]; .id == $id)' >/dev/null
 before=$(active_deployment)

@@ -23,3 +23,5 @@ Phase 2 uses Node 24.24.0 and pnpm 10.33.0. A clean export passed frozen install
 The Worker uses Node compatibility for crypto, so Worker types include Node while Jest globals remain test-only. Phase 3 must close the missing-signature path, remove request-body logging and move the existing karma token lookup into typed configuration. The release smoke test checks a stale timestamp. It does not prove missing-header rejection. Review production variable values before authorizing any release.
 
 During review, a simulated interrupted transfer returned the expected HTTP status and still allowed promotion. The release script now checks that both HTTP transfers finish successfully. The regression test failed before the fix and passed afterward.
+
+The local setup guide points to `camille-bot/.dev.vars`. An isolated Git check caught the unprotected root file before the fix and now covers both locations, named environments and the tracked template. The release guard accepted the account from the original workflow and rejected a different ID offline.

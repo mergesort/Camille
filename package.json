@@ -17,7 +17,7 @@
     "lint": "oxlint --deny-warnings && oxlint --type-aware -A all -D typescript/no-floating-promises -D typescript/no-misused-promises",
     "lint:fix": "oxlint --fix",
     "agents:check": "bash scripts/check-agents.sh",
-    "check": "pnpm agents:check && pnpm format:check && pnpm lint && pnpm types:check && pnpm typecheck && pnpm test && pnpm test:release && pnpm build",
+    "check": "bash scripts/check-dev-vars.sh && pnpm agents:check && pnpm format:check && pnpm lint && pnpm types:check && pnpm typecheck && pnpm test && pnpm test:release && pnpm build",
     "test:release": "bash scripts/release.test.sh"
   },
   "devDependencies": {
