@@ -2,9 +2,7 @@
   "name": "camille-bot",
   "version": "1.0.0",
   "private": true,
-  "engines": {
-    "node": ">=24"
-  },
+  "license": "ISC",
   "scripts": {
     "dev": "wrangler dev --config wrangler.jsonc",
     "dev-local": "./scripts/start-local-dev.sh",
@@ -15,7 +13,6 @@
     "typecheck": "tsc && tsc -p tsconfig.test.json",
     "build": "pnpm deploy:dry-run"
   },
-  "license": "ISC",
   "devDependencies": {
     "@types/jest": "30.0.0",
     "@types/node": "24.13.3",
@@ -23,5 +20,8 @@
     "ts-jest": "29.4.12",
     "typescript": "6.0.3",
     "wrangler": "4.168.0"
+  },
+  "engines": {
+    "node": ">=24"
   }
 }

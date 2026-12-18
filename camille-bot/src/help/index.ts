@@ -4,4 +4,4 @@
  * Provides user-friendly command documentation
  */
 
-export * from './help'; 
+export * from './help';

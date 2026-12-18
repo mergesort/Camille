@@ -5,4 +5,4 @@
  */
 
 export * from './links';
-export * from './storage'; 
+export * from './storage';

@@ -6,13 +6,16 @@
 
 import { Logger } from '../shared/logging/logger';
 import { Config } from '../shared/config/config';
-import { createLostHoursIncrementRegex, createLostHoursMalformedNegativeRegex } from '../shared/regex/patterns';
+import {
+  createLostHoursIncrementRegex,
+  createLostHoursMalformedNegativeRegex,
+} from '../shared/regex/patterns';
 import {
   getSlackChannelInfo,
   updateSlackChannelTopic,
   updateSlackChannelDescription,
   sendSlackMessage,
-  MissingScopeError
+  MissingScopeError,
 } from '../shared/slack/messaging';
 
 /**
@@ -21,7 +24,7 @@ import {
 enum ProcessingStatus {
   SUCCESS = 'success',
   NO_MATCH = 'no_match',
-  ERROR = 'error'
+  ERROR = 'error',
 }
 
 /**
@@ -53,12 +56,12 @@ export async function processLostHoursMessage(
   userId: string,
   sourceChannel: string,
   logger: Logger,
-  config: Config
+  config: Config,
 ): Promise<LostHoursResult> {
   try {
     logger.debug('Processing message for lost-hours', {
       textPreview: messageText.substring(0, 50),
-      userId
+      userId,
     });
 
     // Ensure we have an API token
@@ -66,7 +69,7 @@ export async function processLostHoursMessage(
       logger.error('Cannot process lost-hours: API token is missing');
       return {
         status: ProcessingStatus.ERROR,
-        response: 'Sorry, I cannot update lost hours right now (missing API token).'
+        response: 'Sorry, I cannot update lost hours right now (missing API token).',
       };
     }
 
@@ -76,7 +79,7 @@ export async function processLostHoursMessage(
       logger.debug('Lost hours feature not configured: LOST_HOURS_CHANNEL_ID not set');
       return {
         status: ProcessingStatus.NO_MATCH,
-        response: null
+        response: null,
       };
     }
 
@@ -88,11 +91,12 @@ export async function processLostHoursMessage(
     if (malformedRegex.test(messageText)) {
       logger.warn('Detected malformed negative syntax in lost-hours command', {
         messageText: messageText.substring(0, 100),
-        userId
+        userId,
       });
       return {
         status: ProcessingStatus.ERROR,
-        response: 'Invalid syntax. Use `#lost-hours -= 5` to subtract hours, not `+= -5`. The operator (+/-) determines the direction.'
+        response:
+          'Invalid syntax. Use `#lost-hours -= 5` to subtract hours, not `+= -5`. The operator (+/-) determines the direction.',
       };
     }
 
@@ -107,7 +111,7 @@ export async function processLostHoursMessage(
     logger.debug('Testing lost-hours regex', {
       pattern: lostHoursIncrementRegex.toString(),
       messageText: messageText,
-      expectedChannelId: lostHoursChannelId
+      expectedChannelId: lostHoursChannelId,
     });
 
     const match = lostHoursIncrementRegex.exec(messageText);
@@ -116,7 +120,7 @@ export async function processLostHoursMessage(
       logger.debug('Message did not match lost-hours pattern');
       return {
         status: ProcessingStatus.NO_MATCH,
-        response: null
+        response: null,
       };
     }
 
@@ -129,11 +133,11 @@ export async function processLostHoursMessage(
       logger.warn('Invalid lost-hours value', {
         value: rawValue,
         operator,
-        userId
+        userId,
       });
       return {
         status: ProcessingStatus.ERROR,
-        response: 'Invalid value. Please use a positive number less than 1000.'
+        response: 'Invalid value. Please use a positive number less than 1000.',
       };
     }
 
@@ -144,18 +148,18 @@ export async function processLostHoursMessage(
       operator,
       rawValue,
       changeValue,
-      userId
+      userId,
     });
 
     // Get current channel topic
     const channelInfo = await getSlackChannelInfo({
       channel: lostHoursChannelId,
-      token: config.slackApiToken
+      token: config.slackApiToken,
     });
 
     const currentTopic = channelInfo.topic;
     logger.debug('Retrieved current topic', {
-      topic: currentTopic
+      topic: currentTopic,
     });
 
     // Parse current hours from topic
@@ -163,11 +167,12 @@ export async function processLostHoursMessage(
 
     if (currentHours === null) {
       logger.error('Failed to parse current hours from topic', undefined, {
-        topic: currentTopic
+        topic: currentTopic,
       });
       return {
         status: ProcessingStatus.ERROR,
-        response: 'Sorry, I could not parse the current lost hours from the channel topic. The topic format may have changed.'
+        response:
+          'Sorry, I could not parse the current lost hours from the channel topic. The topic format may have changed.',
       };
     }
 
@@ -179,11 +184,11 @@ export async function processLostHoursMessage(
       logger.warn('Lost hours cannot go negative', {
         currentHours,
         changeValue,
-        userId
+        userId,
       });
       return {
         status: ProcessingStatus.ERROR,
-        response: `Cannot subtract ${rawValue} hours. Current total is only ${formatNumberWithCommas(currentHours)} hours.`
+        response: `Cannot subtract ${rawValue} hours. Current total is only ${formatNumberWithCommas(currentHours)} hours.`,
       };
     }
 
@@ -194,20 +199,20 @@ export async function processLostHoursMessage(
     await updateSlackChannelTopic({
       channel: lostHoursChannelId,
       topic: newTopic,
-      token: config.slackApiToken
+      token: config.slackApiToken,
     });
 
     await updateSlackChannelDescription({
       channel: lostHoursChannelId,
       purpose: newTopic,
-      token: config.slackApiToken
+      token: config.slackApiToken,
     });
 
     logger.info('Successfully updated lost hours', {
       oldHours: currentHours,
       change: changeValue,
       newHours,
-      userId
+      userId,
     });
 
     // If the message came from a different channel, cross-post context to #lost-hours
@@ -219,18 +224,18 @@ export async function processLostHoursMessage(
         await sendSlackMessage({
           channel: lostHoursChannelId,
           text: crossPostMessage,
-          token: config.slackApiToken
+          token: config.slackApiToken,
         });
 
         logger.info('Cross-posted lost hours context to #lost-hours', {
           sourceChannel,
           userId,
-          context: context.substring(0, 100)
+          context: context.substring(0, 100),
         });
       } catch (error) {
         logger.error(
           'Failed to cross-post lost hours',
-          error instanceof Error ? error : new Error(String(error))
+          error instanceof Error ? error : new Error(String(error)),
         );
       }
     }
@@ -243,28 +248,27 @@ export async function processLostHoursMessage(
       response,
       oldHours: currentHours,
       newHours,
-      increment: changeValue
+      increment: changeValue,
     };
-
   } catch (error) {
     // Check for missing OAuth scope error
     if (error instanceof MissingScopeError) {
       logger.error('Missing OAuth scope for lost-hours feature', error);
       return {
         status: ProcessingStatus.ERROR,
-        response: `The lost-hours feature requires additional permissions. Please add the "${error.neededScope}" OAuth scope to the Slack app and reinstall it.`
+        response: `The lost-hours feature requires additional permissions. Please add the "${error.neededScope}" OAuth scope to the Slack app and reinstall it.`,
       };
     }
 
     logger.error(
       'Error processing lost-hours message',
-      error instanceof Error ? error : new Error(String(error))
+      error instanceof Error ? error : new Error(String(error)),
     );
 
     // Return error result
     return {
       status: ProcessingStatus.ERROR,
-      response: 'Sorry, there was an error updating the lost hours. Please try again later.'
+      response: 'Sorry, there was an error updating the lost hours. Please try again later.',
     };
   }
 }
@@ -299,7 +303,7 @@ function parseTopicForHours(topic: string, logger: Logger): number | null {
   } catch (error) {
     logger.error(
       'Error parsing topic for hours',
-      error instanceof Error ? error : new Error(String(error))
+      error instanceof Error ? error : new Error(String(error)),
     );
     return null;
   }
@@ -324,14 +328,14 @@ function generateUpdatedTopic(currentTopic: string, newHours: number, logger: Lo
 
     logger.debug('Generated new topic', {
       oldTopic: currentTopic,
-      newTopic
+      newTopic,
     });
 
     return newTopic;
   } catch (error) {
     logger.error(
       'Error generating updated topic',
-      error instanceof Error ? error : new Error(String(error))
+      error instanceof Error ? error : new Error(String(error)),
     );
     // Fallback: return a basic updated topic
     return `Bugs you lost hours on, and how you solved them. Cumulatively, ${newHours} hours lost since June 29, 2017`;
@@ -390,7 +394,7 @@ function formatCrossPostMessage(
   userId: string,
   rawValue: number,
   changeValue: number,
-  context: string
+  context: string,
 ): string {
   const absValue = Math.abs(rawValue);
   const hoursWord = absValue === 1 ? 'hour' : 'hours';

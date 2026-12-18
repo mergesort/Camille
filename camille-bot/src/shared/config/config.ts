@@ -32,4 +32,4 @@ export function getConfig(env: Env): Config {
     slackCommunityId: env.SLACK_COMMUNITY_ID,
     slackSigningSecret: env.SLACK_SIGNING_SECRET,
   };
-} 
+}

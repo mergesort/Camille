@@ -15,7 +15,7 @@ export { MissingScopeError } from './errors';
 function checkForMissingScopeError(
   data: { ok: boolean; error?: string; needed?: string },
   operation: string,
-  fallbackScope: string
+  fallbackScope: string,
 ): void {
   if (!data.ok && data.error === 'missing_scope') {
     throw new MissingScopeError(data.needed || fallbackScope, operation);
@@ -34,24 +34,24 @@ export async function sendSlackMessage(options: {
   unfurl_media?: boolean;
 }): Promise<void> {
   const { channel, text, thread_ts, token, unfurl_links = true } = options;
-  
+
   const payload = {
     channel,
     text,
     ...(thread_ts ? { thread_ts } : {}),
     unfurl_links,
-    unfurl_media: options.unfurl_media
+    unfurl_media: options.unfurl_media,
   };
-  
+
   const response = await fetch('https://slack.com/api/chat.postMessage', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'Authorization': `Bearer ${token}`
+      Authorization: `Bearer ${token}`,
     },
-    body: JSON.stringify(payload)
+    body: JSON.stringify(payload),
   });
-  
+
   if (!response.ok) {
     const errorData = await response.text();
     throw new Error(`Failed to send Slack message: ${errorData}`);
@@ -76,23 +76,23 @@ export async function sendSlackEphemeralMessage(options: {
   unfurl_links?: boolean;
 }): Promise<void> {
   const { channel, text, user, token, unfurl_links = true } = options;
-  
+
   const payload = {
     channel,
     text,
     user,
-    unfurl_links
+    unfurl_links,
   };
-  
+
   const response = await fetch('https://slack.com/api/chat.postEphemeral', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'Authorization': `Bearer ${token}`
+      Authorization: `Bearer ${token}`,
     },
-    body: JSON.stringify(payload)
+    body: JSON.stringify(payload),
   });
-  
+
   if (!response.ok) {
     const errorData = await response.text();
     throw new Error(`Failed to send Slack ephemeral message: ${errorData}`);
@@ -113,16 +113,16 @@ export async function addSlackReaction(options: {
   const payload = {
     channel,
     timestamp,
-    name: reaction
+    name: reaction,
   };
 
   const response = await fetch('https://slack.com/api/reactions.add', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'Authorization': `Bearer ${token}`
+      Authorization: `Bearer ${token}`,
     },
-    body: JSON.stringify(payload)
+    body: JSON.stringify(payload),
   });
 
   if (!response.ok) {
@@ -143,12 +143,12 @@ export async function getSlackChannelInfo(options: {
   const response = await fetch(`https://slack.com/api/conversations.info?channel=${channel}`, {
     method: 'GET',
     headers: {
-      'Authorization': `Bearer ${token}`,
-      'Content-Type': 'application/json'
-    }
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
   });
 
-  const data = await response.json() as {
+  const data = (await response.json()) as {
     ok: boolean;
     channel?: { topic: { value: string } };
     error?: string;
@@ -163,7 +163,7 @@ export async function getSlackChannelInfo(options: {
   }
 
   return {
-    topic: data.channel.topic.value
+    topic: data.channel.topic.value,
   };
 }
 
@@ -179,19 +179,19 @@ export async function updateSlackChannelTopic(options: {
 
   const payload = {
     channel,
-    topic
+    topic,
   };
 
   const response = await fetch('https://slack.com/api/conversations.setTopic', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'Authorization': `Bearer ${token}`
+      Authorization: `Bearer ${token}`,
     },
-    body: JSON.stringify(payload)
+    body: JSON.stringify(payload),
   });
 
-  const data = await response.json() as { ok: boolean; error?: string; needed?: string };
+  const data = (await response.json()) as { ok: boolean; error?: string; needed?: string };
 
   // Check for missing scope error first
   checkForMissingScopeError(data, 'updating channel topic', 'channels:write.topic');
@@ -213,19 +213,19 @@ export async function updateSlackChannelDescription(options: {
 
   const payload = {
     channel,
-    purpose
+    purpose,
   };
 
   const response = await fetch('https://slack.com/api/conversations.setPurpose', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'Authorization': `Bearer ${token}`
+      Authorization: `Bearer ${token}`,
     },
-    body: JSON.stringify(payload)
+    body: JSON.stringify(payload),
   });
 
-  const data = await response.json() as { ok: boolean; error?: string; needed?: string };
+  const data = (await response.json()) as { ok: boolean; error?: string; needed?: string };
 
   // Check for missing scope error first
   checkForMissingScopeError(data, 'updating channel description', 'channels:write.topic');
@@ -267,21 +267,21 @@ export async function sendSlackUnfurl(options: {
   const payload = {
     channel,
     ts,
-    unfurls
+    unfurls,
   };
 
   const response = await fetch('https://slack.com/api/chat.unfurl', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'Authorization': `Bearer ${token}`
+      Authorization: `Bearer ${token}`,
     },
-    body: JSON.stringify(payload)
+    body: JSON.stringify(payload),
   });
 
-  const data = await response.json() as { ok: boolean; error?: string };
+  const data = (await response.json()) as { ok: boolean; error?: string };
 
   if (!data.ok) {
     throw new Error(`Failed to unfurl links: ${data.error || 'Unknown error'}`);
   }
-} 
+}

@@ -60,7 +60,7 @@ function formatAttachment(
   postUrl: string,
   media: ReturnType<typeof extractMedia>,
   quote: ExtractedQuote | undefined,
-  text: string | undefined
+  text: string | undefined,
 ): SlackUnfurlAttachment {
   const authorName = post.author.displayName || post.author.handle;
   const displayTitle = post.author.displayName
@@ -84,13 +84,19 @@ function formatAttachment(
     case 'images':
       attachment.image_url = media.images[0].url;
       if (media.images.length > 1) {
-        text = (text || '') + (text ? '\n\n' : '') + `:camera: <${postUrl}|This post contains ${media.images.length} images>`;
+        text =
+          (text || '') +
+          (text ? '\n\n' : '') +
+          `:camera: <${postUrl}|This post contains ${media.images.length} images>`;
         hasInlineLink = true;
       }
       break;
 
     case 'video':
-      text = (text || '') + (text ? '\n\n' : '') + `:movie_camera: <${postUrl}|This post contains a video>`;
+      text =
+        (text || '') +
+        (text ? '\n\n' : '') +
+        `:movie_camera: <${postUrl}|This post contains a video>`;
       hasInlineLink = true;
       if (media.thumbnailUrl) {
         attachment.image_url = media.thumbnailUrl;
@@ -111,7 +117,10 @@ function formatAttachment(
       if (quote?.media.type === 'images') {
         attachment.image_url = quote.media.images[0].url;
       } else if (quote?.media.type === 'video') {
-        text = (text || '') + (text ? '\n\n' : '') + `:movie_camera: <${postUrl}|Quoted post contains a video>`;
+        text =
+          (text || '') +
+          (text ? '\n\n' : '') +
+          `:movie_camera: <${postUrl}|Quoted post contains a video>`;
         hasInlineLink = true;
         if (quote.media.thumbnailUrl) {
           attachment.image_url = quote.media.thumbnailUrl;

@@ -14,7 +14,7 @@
 export function createBotCommandRegex(
   botId: string | undefined,
   command: string,
-  captureContent = false
+  captureContent = false,
 ): RegExp {
   const pattern = botId
     ? `^<@${botId}(?:\\|[^>]+)?>\\s+${command}${captureContent ? '(?:\\s+(.*))?$' : '$'}`

@@ -18,10 +18,10 @@ export async function processHelpCommand(
   message: string,
   storage: KVStore,
   logger: Logger,
-  config: Config
+  config: Config,
 ): Promise<{ response?: string }> {
   logger.debug('Checking for help command', { messagePreview: message.substring(0, 50) });
-  
+
   // Initialize the regex if we have a bot ID and it hasn't been initialized yet
   if (!HELP_COMMAND_REGEX && config.slackBotId) {
     // This will match "@camille help" only when directed at our specific bot ID
@@ -32,17 +32,17 @@ export async function processHelpCommand(
     HELP_COMMAND_REGEX = /^<@[A-Z0-9]+(?:\|[^>]+)?>\s+help$/i;
     logger.warn('No bot ID provided, using generic help command regex');
   }
-  
+
   // Check if this is a help command directed at our bot
   if (!HELP_COMMAND_REGEX.test(message)) {
     return {};
   }
-  
+
   logger.info('Help command detected');
-  
+
   // Return the help message
   return {
-    response: formatHelpMessage()
+    response: formatHelpMessage(),
   };
 }
 

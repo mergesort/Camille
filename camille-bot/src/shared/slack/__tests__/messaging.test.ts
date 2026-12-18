@@ -5,11 +5,7 @@
  */
 
 import { describe, test, expect, jest, beforeEach } from '@jest/globals';
-import {
-  MissingScopeError,
-  getSlackChannelInfo,
-  updateSlackChannelTopic
-} from '../messaging';
+import { MissingScopeError, getSlackChannelInfo, updateSlackChannelTopic } from '../messaging';
 
 // Mock global fetch
 const mockFetch = jest.fn() as jest.MockedFunction<typeof fetch>;
@@ -52,13 +48,13 @@ describe('getSlackChannelInfo', () => {
       json: async () => ({
         ok: false,
         error: 'missing_scope',
-        needed: 'channels:read'
-      })
+        needed: 'channels:read',
+      }),
     } as Response);
 
-    await expect(
-      getSlackChannelInfo({ channel: 'C12345', token: 'test-token' })
-    ).rejects.toThrow(MissingScopeError);
+    await expect(getSlackChannelInfo({ channel: 'C12345', token: 'test-token' })).rejects.toThrow(
+      MissingScopeError,
+    );
   });
 
   test('should return channel topic when successful', async () => {
@@ -67,14 +63,14 @@ describe('getSlackChannelInfo', () => {
       json: async () => ({
         ok: true,
         channel: {
-          topic: { value: 'Test channel topic' }
-        }
-      })
+          topic: { value: 'Test channel topic' },
+        },
+      }),
     } as Response);
 
     const result = await getSlackChannelInfo({
       channel: 'C12345',
-      token: 'test-token'
+      token: 'test-token',
     });
 
     expect(result.topic).toBe('Test channel topic');
@@ -85,13 +81,13 @@ describe('getSlackChannelInfo', () => {
       ok: true,
       json: async () => ({
         ok: false,
-        error: 'channel_not_found'
-      })
+        error: 'channel_not_found',
+      }),
     } as Response);
 
-    await expect(
-      getSlackChannelInfo({ channel: 'C12345', token: 'test-token' })
-    ).rejects.toThrow('Failed to get channel info');
+    await expect(getSlackChannelInfo({ channel: 'C12345', token: 'test-token' })).rejects.toThrow(
+      'Failed to get channel info',
+    );
   });
 });
 
@@ -106,23 +102,23 @@ describe('updateSlackChannelTopic', () => {
       json: async () => ({
         ok: false,
         error: 'missing_scope',
-        needed: 'channels:write.topic'
-      })
+        needed: 'channels:write.topic',
+      }),
     } as Response);
 
     await expect(
       updateSlackChannelTopic({
         channel: 'C12345',
         topic: 'New topic',
-        token: 'test-token'
-      })
+        token: 'test-token',
+      }),
     ).rejects.toThrow(MissingScopeError);
 
     try {
       await updateSlackChannelTopic({
         channel: 'C12345',
         topic: 'New topic',
-        token: 'test-token'
+        token: 'test-token',
       });
     } catch (error) {
       expect(error).toBeInstanceOf(MissingScopeError);
@@ -134,16 +130,16 @@ describe('updateSlackChannelTopic', () => {
     mockFetch.mockResolvedValue({
       ok: true,
       json: async () => ({
-        ok: true
-      })
+        ok: true,
+      }),
     } as Response);
 
     await expect(
       updateSlackChannelTopic({
         channel: 'C12345',
         topic: 'New topic',
-        token: 'test-token'
-      })
+        token: 'test-token',
+      }),
     ).resolves.toBeUndefined();
   });
 
@@ -152,16 +148,16 @@ describe('updateSlackChannelTopic', () => {
       ok: true,
       json: async () => ({
         ok: false,
-        error: 'not_in_channel'
-      })
+        error: 'not_in_channel',
+      }),
     } as Response);
 
     await expect(
       updateSlackChannelTopic({
         channel: 'C12345',
         topic: 'New topic',
-        token: 'test-token'
-      })
+        token: 'test-token',
+      }),
     ).rejects.toThrow('Failed to update channel topic');
   });
 
@@ -170,16 +166,16 @@ describe('updateSlackChannelTopic', () => {
       ok: true,
       json: async () => ({
         ok: false,
-        error: 'missing_scope'
+        error: 'missing_scope',
         // No 'needed' field
-      })
+      }),
     } as Response);
 
     try {
       await updateSlackChannelTopic({
         channel: 'C12345',
         topic: 'New topic',
-        token: 'test-token'
+        token: 'test-token',
       });
     } catch (error) {
       expect(error).toBeInstanceOf(MissingScopeError);
