@@ -6,7 +6,13 @@
 
 import type { Logger } from '../shared/logging/logger';
 import type { KVStore } from '../shared/storage/kv-store';
-import { storeLink, getLinkData, normalizeUrl, LINK_KEY_PREFIX } from './storage';
+import {
+  getLinkData,
+  hasProcessedLinkShare,
+  normalizeUrl,
+  recordLinkDeletion,
+  storeLink,
+} from './storage';
 import { stripSlackCode, SLACK_FORMATTED_URL_REGEX } from '../shared/regex/patterns';
 import { isBareDomainUrl } from '../shared/links/url-utils';
 
@@ -26,20 +32,53 @@ export interface LinkProcessingResult {
   response?: string | undefined;
 }
 
+interface LinkMessage {
+  text: string;
+  ts: string;
+  channel: string;
+  user: string;
+  thread_ts?: string;
+}
+
+interface LinkProcessingOptions {
+  suppressContextResponse?: boolean;
+}
+
+const activeMessageProcessing = new Map<string, Promise<LinkProcessingResult>>();
+
 /**
  * Process message for links and provide context if they've been shared before
  */
 export async function processMessageLinks(
-  message: {
-    text: string;
-    ts: string;
-    channel: string;
-    user: string;
-    thread_ts?: string;
-    permalink?: string;
-  },
+  message: LinkMessage,
   storage: KVStore,
   logger: Logger,
+  options: LinkProcessingOptions = {},
+): Promise<LinkProcessingResult> {
+  const processingKey = `${message.channel}\0${message.ts}`;
+  const activeProcessing = activeMessageProcessing.get(processingKey);
+  if (activeProcessing) {
+    const result = await activeProcessing;
+    return { linksFound: result.linksFound };
+  }
+
+  const processing = processMessageLinksOnce(message, storage, logger, options);
+  activeMessageProcessing.set(processingKey, processing);
+
+  try {
+    return await processing;
+  } finally {
+    if (activeMessageProcessing.get(processingKey) === processing) {
+      activeMessageProcessing.delete(processingKey);
+    }
+  }
+}
+
+async function processMessageLinksOnce(
+  message: LinkMessage,
+  storage: KVStore,
+  logger: Logger,
+  options: LinkProcessingOptions,
 ): Promise<LinkProcessingResult> {
   // Generate a unique trace ID for this message processing
   const traceId = `msg_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
@@ -54,41 +93,37 @@ export async function processMessageLinks(
   logger.debug('Found links in message', {
     traceId,
     linkCount: links.length,
-    links: links, // Log the actual links for debugging
     messageTs: message.ts,
   });
 
   // Check if any links have been shared before
   const contextResponses: Set<string> = new Set(); // Use a Set to avoid duplicate messages
 
-  // Prepare promises for all link lookups to run in parallel
-  const linkLookupPromises = links.map(async (url) => {
-    // Normalize the URL before lookup
-    const normalizedUrl = normalizeUrl(url);
+  // Slack can include multiple display forms that normalize to the same URL.
+  // Process each normalized URL once so one message never writes the same KV key concurrently.
+  const uniqueLinks = new Map(links.map((url) => [normalizeUrl(url), url]));
 
-    logger.debug('Processing link', {
-      traceId,
-      original: url,
-      normalized: normalizedUrl,
-      storageKey: `${LINK_KEY_PREFIX}${normalizedUrl}`,
-    });
+  // Prepare promises for all link lookups to run in parallel
+  const linkLookupPromises = [...uniqueLinks].map(async ([normalizedUrl, url]) => {
+    logger.debug('Processing link', { traceId });
 
     // Check from storage with error handling
     try {
-      const existingLink = await getLinkData(normalizedUrl, storage);
-      return { url, normalizedUrl, existingLink };
+      const [existingLink, currentShareStored] = await Promise.all([
+        getLinkData(normalizedUrl, storage),
+        hasProcessedLinkShare(normalizedUrl, message.channel, message.ts, storage),
+      ]);
+      return { url, normalizedUrl, existingLink, currentShareStored };
     } catch (error) {
       logger.error(
         'Failed to lookup existing link',
         error instanceof Error ? error : new Error(String(error)),
         {
           traceId,
-          url,
-          normalizedUrl,
         },
       );
       // Return as if no existing link was found
-      return { url, normalizedUrl, existingLink: null };
+      return { url, normalizedUrl, existingLink: null, currentShareStored: false };
     }
   });
 
@@ -96,14 +131,18 @@ export async function processMessageLinks(
   const linkResults = await Promise.all(linkLookupPromises);
 
   // Process the results
-  for (const { url, normalizedUrl, existingLink } of linkResults) {
+  for (const { normalizedUrl, existingLink, currentShareStored } of linkResults) {
     // Skip if this link is on the allowlist
     const isAllowlisted = ALLOWLISTED_HOSTS.some((host) => normalizedUrl.startsWith(host));
     if (isAllowlisted) {
-      logger.debug('Skipping allowlisted host', {
+      logger.debug('Skipping allowlisted host', { traceId });
+      continue;
+    }
+
+    if (currentShareStored) {
+      logger.debug('Skipping context for link already stored by this message', {
         traceId,
-        url,
-        normalizedUrl,
+        messageTs: message.ts,
       });
       continue;
     }
@@ -117,8 +156,6 @@ export async function processMessageLinks(
       if (isSameMessageLink) {
         logger.debug('Skipping context for link already stored by this message', {
           traceId,
-          url,
-          normalizedUrl,
           messageTs: message.ts,
         });
         continue;
@@ -126,7 +163,6 @@ export async function processMessageLinks(
 
       logger.debug('Found existing link', {
         traceId,
-        existingLink,
         currentChannel: message.channel,
         currentThread: message.thread_ts || message.ts,
         currentUser: message.user,
@@ -140,31 +176,6 @@ export async function processMessageLinks(
           messageIdComparison: `${message.thread_ts || message.ts} !== ${existingLink.messageId}`,
         },
       });
-
-      // IMPORTANT DEBUG: Check if the timestamp is recent
-      // If the timestamp is within a few seconds of the current message,
-      // this is likely the same message we're currently processing
-      const existingDate = new Date(existingLink.timestamp).getTime();
-      const currentDate = new Date().getTime();
-      const timeDiffMs = currentDate - existingDate;
-      const isVeryRecent = timeDiffMs < 5000; // 5 seconds
-
-      logger.debug('Timestamp analysis', {
-        traceId,
-        existingTimestamp: existingLink.timestamp,
-        currentTimestamp: new Date().toISOString(),
-        timeDiffMs,
-        isVeryRecent,
-      });
-
-      // Skip if this appears to be the same message we just processed
-      if (isVeryRecent) {
-        logger.debug('Skipping notification for very recent link (likely same message)', {
-          traceId,
-          timeDiffMs,
-        });
-        continue;
-      }
 
       // Create a permalink reference
       // Slack message permalinks follow the format:
@@ -198,7 +209,6 @@ export async function processMessageLinks(
           messageId: existingLink.messageId,
           threadTs: existingLink.thread_ts,
           formattedMessageId,
-          permalink,
           isThreaded: !!existingLink.thread_ts,
         });
       }
@@ -218,13 +228,12 @@ export async function processMessageLinks(
         contextResponses.add(contextMessage);
       }
     } else {
-      logger.debug('No existing link found', { traceId, url, normalizedUrl });
+      logger.debug('No existing link found', { traceId });
     }
   }
 
-  // Only store links that were not found during lookup.
-  // This avoids a second KV read inside storeLink's preserveOriginal guard.
-  const linksNeedingStore = linkResults.filter((result) => !result.existingLink);
+  // Keep an immutable record for each message. A retry or prior deletion reuses its entry identity.
+  const linksNeedingStore = linkResults.filter((result) => !result.currentShareStored);
 
   // Prepare promises for storing new links in parallel
   const storeLinkPromises = linksNeedingStore.map(({ url, normalizedUrl }) => {
@@ -238,14 +247,12 @@ export async function processMessageLinks(
     };
 
     // Return the promise to store in KV with error handling
-    return storeLink(normalizedUrl, linkData, storage, false).catch((error) => {
+    return storeLink(normalizedUrl, linkData, storage).catch((error) => {
       logger.error(
         'Failed to store link',
         error instanceof Error ? error : new Error(String(error)),
         {
           traceId,
-          url,
-          normalizedUrl,
         },
       );
       // Don't throw - we want to continue processing other links
@@ -256,13 +263,17 @@ export async function processMessageLinks(
   await Promise.all(storeLinkPromises);
 
   // Prepare response if any context was found
-  const response = contextResponses.size > 0 ? Array.from(contextResponses).join('\n') : undefined;
+  const response =
+    !options.suppressContextResponse && contextResponses.size > 0
+      ? Array.from(contextResponses).join('\n')
+      : undefined;
 
   logger.debug('Link processing complete', {
     traceId,
     foundLinks: links.length,
     contextResponses: contextResponses.size,
     hasResponse: !!response,
+    contextResponseSuppressed: Boolean(options.suppressContextResponse),
   });
 
   return {
@@ -389,7 +400,7 @@ export async function processMessageDeletion(
     previous_message?: {
       text: string;
       ts: string;
-      user: string;
+      user?: string;
       thread_ts?: string;
     };
   },
@@ -422,59 +433,28 @@ export async function processMessageDeletion(
   logger.debug('Message deletion: Found links in deleted message', {
     traceId,
     linkCount: links.length,
-    links: links,
     messageTs: event.ts,
   });
 
-  // Prepare promises for all link lookups to run in parallel
-  const linkLookupPromises = links.map(async (url) => {
-    // Normalize the URL before lookup
-    const normalizedUrl = normalizeUrl(url);
-    const storageKey = `${LINK_KEY_PREFIX}${normalizedUrl}`;
+  const normalizedLinks = [...new Set(links.map(normalizeUrl))];
 
-    // Check if this link is in storage
-    const existingLink = await getLinkData(normalizedUrl, storage);
+  // Record immutable deletion markers so late processing and Slack retries cannot
+  // resurrect a deleted message's link share.
+  const linkLookupPromises = normalizedLinks.map(async (normalizedUrl) => {
+    await recordLinkDeletion(normalizedUrl, event.channel, event.previous_message!.ts, storage);
 
-    // If the link exists and was created by this message, delete it
-    if (
-      existingLink &&
-      existingLink.messageId === event.previous_message!.ts &&
-      existingLink.channelId === event.channel
-    ) {
-      logger.debug('Message deletion: Deleting link reference', {
-        traceId,
-        url,
-        normalizedUrl,
-        messageTs: event.ts,
-        storageKey,
-      });
-
-      await storage.delete(storageKey);
-      return true;
-    }
-
-    logger.debug('Message deletion: Link reference not found or from different message', {
+    logger.debug('Message deletion: Recorded link deletion', {
       traceId,
-      url,
-      normalizedUrl,
       messageTs: event.ts,
-      foundLink: !!existingLink,
-      matchesMessage: existingLink ? existingLink.messageId === event.previous_message!.ts : false,
-      matchesChannel: existingLink ? existingLink.channelId === event.channel : false,
     });
-
-    return false;
   });
 
   // Wait for all operations to complete
-  const deletionResults = await Promise.all(linkLookupPromises);
-
-  // Count how many links were deleted
-  const deletedCount = deletionResults.filter(Boolean).length;
+  await Promise.all(linkLookupPromises);
 
   logger.debug('Message deletion: Processing complete', {
     traceId,
-    deletedCount,
+    deletedCount: normalizedLinks.length,
     totalLinksFound: links.length,
   });
 }

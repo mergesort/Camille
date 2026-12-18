@@ -1,3 +1,4 @@
+import { allFeatures } from '../../shared/config/test-features';
 /**
  * Lost Hours Tests
  */
@@ -60,6 +61,7 @@ describe('Lost Hours Processing', () => {
       lostHoursChannelId: LOST_HOURS_CHANNEL_ID,
       slackApiToken: 'xoxb-test-token',
       slackBotId: 'B12345',
+      features: allFeatures,
       slackCommunityId: 'T12345',
       slackSigningSecret: 'test-secret',
     };
@@ -374,6 +376,36 @@ describe('Lost Hours Processing', () => {
     expect(result.response).toContain('channels:write.topic');
     expect(result.response).toContain('OAuth scope');
   });
+
+  test.each(['topic', 'purpose'] as const)(
+    'reports an interrupted %s write without recommending a second increment',
+    async (stage) => {
+      mockedGetSlackChannelInfo.mockResolvedValueOnce({ topic: 'Cumulatively, 20 hours lost' });
+      if (stage === 'topic')
+        mockedUpdateSlackChannelTopic.mockRejectedValueOnce(new Error('timeout'));
+      else {
+        mockedUpdateSlackChannelTopic.mockResolvedValueOnce(undefined);
+        mockedUpdateSlackChannelDescription.mockRejectedValueOnce(new Error('timeout'));
+      }
+      const result = await processLostHoursMessage(
+        '<#C12345678|lost-hours> += 5',
+        'U12345',
+        OTHER_CHANNEL_ID,
+        mockLogger,
+        mockConfig,
+      );
+      expect(mockedUpdateSlackChannelTopic).toHaveBeenCalledTimes(1);
+      expect(mockedSendSlackMessage).not.toHaveBeenCalled();
+      if (stage === 'topic') {
+        expect(result.status).toBe('uncertain');
+        expect(result.response).toContain('Check the channel topic');
+        expect(mockedUpdateSlackChannelDescription).not.toHaveBeenCalled();
+      } else {
+        expect(result).toMatchObject({ status: 'partial', oldHours: 20, newHours: 25 });
+        expect(result.response).toContain('Don’t repeat');
+      }
+    },
+  );
 
   test('should update both channel topic and description', async () => {
     const message = '<#C12345678|lost-hours> += 5';

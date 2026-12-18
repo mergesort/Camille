@@ -123,8 +123,8 @@ async function updateKarmaLeaderboard(
 
     // Save the updated leaderboard
     await storage.set(LEADERBOARD_KEY, sortedLeaderboard);
-  } catch (error) {
-    console.error('Error updating karma leaderboard:', error);
+  } catch {
+    console.error('Error updating karma leaderboard');
   }
 }
 
@@ -135,88 +135,21 @@ export async function getKarmaLeaderboard(
   storage: KVStore,
   limit: number = 10,
 ): Promise<Array<{ userId: string; karma: KarmaData }>> {
-  try {
-    // Get the stored leaderboard
-    const leaderboard = await storage.get<LeaderboardEntry[]>(LEADERBOARD_KEY);
-
-    // If no leaderboard exists or it's empty, seed with initial data
-    if (!leaderboard || !Array.isArray(leaderboard) || leaderboard.length === 0) {
-      return await seedInitialLeaderboard(storage, limit);
-    }
-
-    // Fetch full karma data for each user in the leaderboard
-    const results: Array<{ userId: string; karma: KarmaData }> = [];
-    for (const entry of leaderboard) {
-      const karma = await getUserKarma(entry.userId, storage);
-      if (karma) {
-        results.push({ userId: entry.userId, karma });
-      }
-    }
-
-    // Sort by points (highest first) and limit size
-    return results.sort((a, b) => b.karma.points - a.karma.points).slice(0, limit);
-  } catch (error) {
-    console.error('Error retrieving karma leaderboard:', error);
-    return generateFallbackLeaderboard();
+  const leaderboard = await storage.get<LeaderboardEntry[]>(LEADERBOARD_KEY);
+  if (leaderboard === null) return [];
+  if (
+    !Array.isArray(leaderboard) ||
+    leaderboard.some((entry) => typeof entry?.userId !== 'string' || !entry.userId)
+  ) {
+    throw new Error('Invalid karma leaderboard');
   }
-}
 
-/**
- * Generate initial leaderboard data for first run
- */
-async function seedInitialLeaderboard(
-  storage: KVStore,
-  limit: number,
-): Promise<Array<{ userId: string; karma: KarmaData }>> {
-  try {
-    // Look for users with karma by sampling common user ID patterns
-    // This is a temporary solution to bootstrap the leaderboard
-    const testUserPrefixes = ['U0', 'U1', 'U2', 'U3', 'U4', 'UA', 'UB', 'UC'];
-    const results: Array<{ userId: string; karma: KarmaData }> = [];
-
-    // Try to find some users with karma
-    for (const prefix of testUserPrefixes) {
-      for (let i = 1; i <= 5; i++) {
-        const userId = `${prefix}${i.toString().padStart(4, '0')}`;
-        const karma = await getUserKarma(userId, storage);
-        if (karma) {
-          results.push({ userId, karma });
-
-          // Add to the leaderboard entry
-          await updateKarmaLeaderboard(userId, karma, storage);
-        }
-      }
-    }
-
-    // If we found any users, return them
-    if (results.length > 0) {
-      return results.sort((a, b) => b.karma.points - a.karma.points).slice(0, limit);
-    }
-
-    // If no existing users found, create sample data
-    return generateFallbackLeaderboard();
-  } catch (error) {
-    console.error('Error seeding initial leaderboard:', error);
-    return generateFallbackLeaderboard();
+  const results: Array<{ userId: string; karma: KarmaData }> = [];
+  for (const { userId } of leaderboard) {
+    const karma = await getUserKarma(userId, storage);
+    if (karma === null) continue;
+    if (!Number.isFinite(karma.points)) throw new Error('Invalid karma score');
+    results.push({ userId, karma });
   }
-}
-
-/**
- * Generate fallback leaderboard for testing or error cases
- */
-function generateFallbackLeaderboard(): Array<{ userId: string; karma: KarmaData }> {
-  return [
-    {
-      userId: 'U12345',
-      karma: { points: 42, lastUpdated: new Date().toISOString(), lastChange: 5 },
-    },
-    {
-      userId: 'U67890',
-      karma: { points: 37, lastUpdated: new Date().toISOString(), lastChange: 3 },
-    },
-    {
-      userId: 'U11111',
-      karma: { points: 21, lastUpdated: new Date().toISOString(), lastChange: -2 },
-    },
-  ];
+  return results.sort((a, b) => b.karma.points - a.karma.points).slice(0, limit);
 }

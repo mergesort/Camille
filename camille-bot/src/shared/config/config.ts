@@ -4,7 +4,19 @@
  * Centralizes access to environment variables and config settings
  */
 
+export interface Features {
+  help: boolean;
+  greetings: boolean;
+  inclusiveLanguage: boolean;
+  cleanLinks: boolean;
+  karma: boolean;
+  lostHours: boolean;
+  linkTracking: boolean;
+  bluesky: boolean;
+}
+
 export interface Config {
+  features: Features;
   apiHost: string;
   lostHoursChannelId?: string | undefined;
   slackApiToken?: string | undefined;
@@ -17,6 +29,7 @@ export type Env = Cloudflare.Env;
 
 export function getConfig(env: Env): Config {
   return {
+    features: env.FEATURES,
     apiHost: env.API_HOST,
     lostHoursChannelId: env.LOST_HOURS_CHANNEL_ID,
     slackApiToken: env.SLACK_API_TOKEN,

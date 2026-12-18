@@ -40,7 +40,6 @@ export async function processGreeting(
 ): Promise<GreetingResult> {
   try {
     logger.debug('Processing message for greetings', {
-      textPreview: messageText.substring(0, 50),
       userId,
     });
 

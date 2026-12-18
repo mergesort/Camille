@@ -8,6 +8,7 @@ describe('CloudflareKVStore', () => {
     // Mock KV Namespace
     mockKV = {
       get: jest.fn(),
+      list: jest.fn(),
       put: jest.fn(),
       delete: jest.fn(),
     } as unknown as KVNamespace;
@@ -30,6 +31,37 @@ describe('CloudflareKVStore', () => {
     await kvStore.set('testKey', testData);
 
     expect(mockKV.put).toHaveBeenCalledWith('testKey', JSON.stringify(testData), undefined);
+  });
+
+  test('list should return matching key names', async () => {
+    (mockKV.list as jest.Mock).mockResolvedValue({
+      keys: [{ name: 'prefix:first' }, { name: 'prefix:second' }],
+      list_complete: true,
+      cacheStatus: null,
+    });
+
+    const result = await kvStore.list({ prefix: 'prefix:', limit: 2 });
+
+    expect(mockKV.list).toHaveBeenCalledWith({ prefix: 'prefix:', limit: 2 });
+    expect(result).toEqual({
+      keys: ['prefix:first', 'prefix:second'],
+      listComplete: true,
+    });
+  });
+
+  test('list should preserve the cursor for another page', async () => {
+    (mockKV.list as jest.Mock).mockResolvedValue({
+      keys: [{ name: 'prefix:first' }],
+      list_complete: false,
+      cursor: 'next-page',
+      cacheStatus: null,
+    });
+
+    await expect(kvStore.list({ prefix: 'prefix:', limit: 1 })).resolves.toEqual({
+      keys: ['prefix:first'],
+      listComplete: false,
+      cursor: 'next-page',
+    });
   });
 
   test('delete should remove data', async () => {

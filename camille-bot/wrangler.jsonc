@@ -8,6 +8,16 @@
   "workers_dev": true,
   "keep_vars": true,
   "vars": {
+    "FEATURES": {
+      "help": true,
+      "greetings": true,
+      "inclusiveLanguage": true,
+      "cleanLinks": true,
+      "karma": true,
+      "lostHours": true,
+      "linkTracking": true,
+      "bluesky": true,
+    },
     "SLACK_COMMUNITY_ID": "T031NHW8U",
     "API_HOST": "https://camille.mergesort.workers.dev",
   },

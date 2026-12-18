@@ -1,15 +1,227 @@
+import { allFeatures } from '../../config/test-features';
+import * as crypto from 'node:crypto';
+import type { Config } from '../../config/config';
+import type { Logger } from '../../logging/logger';
+import type { KVStore } from '../../storage/kv-store';
 import { handleSlackEvent } from '../events';
+import { verifySlackSignature } from '../utils';
+import * as karmaModule from '../../../karma/karma';
+import * as linkTracking from '../../../link-tracking';
 
-describe('clean link replies', () => {
+jest.mock('../../../link-tracking', () => {
+  const actual = jest.requireActual('../../../link-tracking');
+  return {
+    ...actual,
+    processMessageLinks: jest.fn(actual.processMessageLinks),
+  };
+});
+
+const SIGNING_SECRET = 'test-signing-secret';
+
+const logger: Logger = {
+  debug: jest.fn(),
+  info: jest.fn(),
+  warn: jest.fn(),
+  error: jest.fn(),
+};
+
+const storage: KVStore = {
+  get: jest.fn(),
+  list: jest.fn(),
+  set: jest.fn(),
+  delete: jest.fn(),
+};
+
+const config: Config = {
+  apiHost: 'https://example.com',
+  features: allFeatures,
+  slackCommunityId: 'T123',
+  slackSigningSecret: SIGNING_SECRET,
+};
+
+function createSignedRequest(body: string, overrides: Record<string, string> = {}): Request {
+  const timestamp = String(Math.floor(Date.now() / 1000));
+  const signature = `v0=${crypto
+    .createHmac('sha256', SIGNING_SECRET)
+    .update(`v0:${timestamp}:${body}`)
+    .digest('hex')}`;
+
+  return new Request('https://example.com/slack/events', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-slack-request-timestamp': timestamp,
+      'x-slack-signature': signature,
+      ...overrides,
+    },
+    body,
+  });
+}
+
+describe('Slack request authentication', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  test('rejects requests without authentication headers', async () => {
+    const request = new Request('https://example.com/slack/events', {
+      method: 'POST',
+      body: JSON.stringify({ type: 'url_verification', challenge: 'private-value' }),
+    });
+
+    const response = await handleSlackEvent(request, { config, logger, storage });
+
+    expect(response.status).toBe(401);
+  });
+
+  test('rejects requests when the signing secret is not configured', async () => {
+    const request = createSignedRequest(JSON.stringify({ type: 'url_verification' }));
+
+    const response = await handleSlackEvent(request, {
+      config: { ...config, slackSigningSecret: undefined },
+      logger,
+      storage,
+    });
+
+    expect(response.status).toBe(503);
+  });
+
+  test('rejects malformed signatures without throwing', async () => {
+    const request = createSignedRequest(JSON.stringify({ type: 'url_verification' }), {
+      'x-slack-signature': 'v0=short',
+    });
+
+    const response = await handleSlackEvent(request, { config, logger, storage });
+
+    expect(response.status).toBe(401);
+  });
+
+  test('rejects stale signatures', () => {
+    const body = '{}';
+    const timestamp = String(Math.floor(Date.now() / 1000) - 301);
+    const signature = `v0=${crypto
+      .createHmac('sha256', SIGNING_SECRET)
+      .update(`v0:${timestamp}:${body}`)
+      .digest('hex')}`;
+
+    expect(verifySlackSignature(signature, timestamp, body, SIGNING_SECRET)).toBe(false);
+  });
+
+  test('accepts a valid signed URL verification request', async () => {
+    const body = JSON.stringify({
+      type: 'url_verification',
+      challenge: 'verified-challenge',
+    });
+
+    const response = await handleSlackEvent(createSignedRequest(body), {
+      config,
+      logger,
+      storage,
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ challenge: 'verified-challenge' });
+  });
+
+  test('accepts a valid signed event from the configured workspace', async () => {
+    const body = JSON.stringify({
+      type: 'event_callback',
+      team_id: config.slackCommunityId,
+      event: { type: 'app_home_opened' },
+    });
+
+    const response = await handleSlackEvent(createSignedRequest(body), {
+      config,
+      logger,
+      storage,
+    });
+
+    expect(response.status).toBe(200);
+  });
+
+  test('rejects a valid signed request from another workspace', async () => {
+    const body = JSON.stringify({
+      type: 'event_callback',
+      team_id: 'T456',
+      event: { type: 'message', text: 'hello' },
+    });
+
+    const response = await handleSlackEvent(createSignedRequest(body), {
+      config,
+      logger,
+      storage,
+    });
+
+    expect(response.status).toBe(403);
+  });
+
+  test('rejects a valid signed request without a workspace', async () => {
+    const body = JSON.stringify({
+      type: 'event_callback',
+      event: { type: 'message', text: 'hello' },
+    });
+
+    const response = await handleSlackEvent(createSignedRequest(body), {
+      config,
+      logger,
+      storage,
+    });
+
+    expect(response.status).toBe(403);
+  });
+
+  test('suppresses link context when Slack labels a delivery as a retry', async () => {
+    const processLinks = jest.mocked(linkTracking.processMessageLinks);
+    processLinks.mockResolvedValueOnce({ linksFound: [] });
+    const body = JSON.stringify({
+      type: 'event_callback',
+      team_id: config.slackCommunityId,
+      event: {
+        type: 'message',
+        text: 'A neutral message',
+        ts: '123456789.123456',
+        channel: 'C123',
+        user: 'U123',
+      },
+    });
+    const request = createSignedRequest(body, {
+      'x-slack-retry-num': '1',
+      'x-slack-retry-reason': 'http_timeout',
+    });
+
+    const response = await handleSlackEvent(request, {
+      config: { ...config, slackApiToken: 'test-token' },
+      logger,
+      storage,
+    });
+
+    expect(response.status).toBe(200);
+    expect(processLinks).toHaveBeenCalledWith(
+      expect.objectContaining({ ts: '123456789.123456', channel: 'C123' }),
+      storage,
+      logger,
+      { suppressContextResponse: true },
+    );
+  });
+});
+
+describe('signed feature dispatch', () => {
   const options = {
     config: {
       apiHost: 'https://example.com',
       slackApiToken: 'test-token',
       slackBotId: 'U12345678',
+      features: allFeatures,
       slackCommunityId: 'T12345678',
+      slackSigningSecret: SIGNING_SECRET,
     },
     logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
-    storage: { get: jest.fn().mockResolvedValue(null), set: jest.fn(), delete: jest.fn() },
+    storage: {
+      list: jest.fn().mockResolvedValue({ keys: [], listComplete: true }),
+      get: jest.fn().mockResolvedValue(null),
+      set: jest.fn(),
+      delete: jest.fn(),
+    },
   };
   const message = {
     type: 'message',
@@ -19,12 +231,23 @@ describe('clean link replies', () => {
     text: '<https://x.com/user/status/1?a=abc>',
   };
 
-  async function dispatchMessage(overrides = {}) {
-    const request = new Request('https://example.com/slack/events', {
-      method: 'POST',
-      body: JSON.stringify({ event: { ...message, ...overrides } }),
+  async function dispatchMessage(overrides = {}, flags: Partial<typeof allFeatures> = {}) {
+    const request = createSignedRequest(
+      JSON.stringify({
+        type: 'event_callback',
+        team_id: options.config.slackCommunityId,
+        event: { ...message, ...overrides },
+      }),
+    );
+    const response = await handleSlackEvent(request, {
+      ...options,
+      config: {
+        ...options.config,
+        lostHoursChannelId: 'C12345678',
+        features: { ...allFeatures, ...flags },
+      },
     });
-    await handleSlackEvent(request, options);
+    expect(response.status).toBe(200);
   }
 
   async function postMessage(overrides = {}) {
@@ -36,10 +259,168 @@ describe('clean link replies', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     jest.spyOn(global, 'fetch').mockImplementation(fetchMock);
-    fetchMock.mockResolvedValue(new Response('{"ok":true}'));
+    fetchMock.mockImplementation(async () => Response.json({ ok: true }));
   });
 
   afterEach(() => jest.restoreAllMocks());
+
+  function signedEvent(event: object, headers = {}) {
+    return createSignedRequest(
+      JSON.stringify({ type: 'event_callback', team_id: options.config.slackCommunityId, event }),
+      headers,
+    );
+  }
+
+  test('acknowledges Slack while the reply is pending and keeps it alive with waitUntil', async () => {
+    let finish!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => {
+      finish = resolve;
+    });
+    fetchMock.mockReturnValueOnce(pending);
+    const waitUntil = jest.fn();
+    const response = await handleSlackEvent(signedEvent(message), options, { waitUntil });
+    expect(response.status).toBe(200);
+    expect(waitUntil).toHaveBeenCalledTimes(1);
+    const work = waitUntil.mock.calls[0][0];
+    const finished = jest.fn();
+    const completion = work.then(finished);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(finished).not.toHaveBeenCalled();
+    finish(Response.json({ ok: true }));
+    await completion;
+    expect(finished).toHaveBeenCalledTimes(1);
+  });
+
+  test('rejects altered bytes before scheduling work', async () => {
+    const original = signedEvent(message);
+    const altered = new Request(original, { body: (await original.clone().text()) + ' ' });
+    const waitUntil = jest.fn();
+    expect((await handleSlackEvent(altered, options, { waitUntil })).status).toBe(401);
+    expect(waitUntil).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test('a signed malformed payload is a client error', async () => {
+    expect((await handleSlackEvent(createSignedRequest('{'), options)).status).toBe(400);
+  });
+
+  test.each([{ bot_id: 'B123' }, { subtype: 'bot_message' }, { user: options.config.slackBotId }])(
+    'ignores bot messages %j',
+    async (overrides) => {
+      await dispatchMessage(overrides);
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(options.storage.get).not.toHaveBeenCalled();
+      expect(options.storage.set).not.toHaveBeenCalled();
+    },
+  );
+
+  test('stores the link even when the karma handler fails', async () => {
+    const karma = jest.spyOn(karmaModule, 'processKarmaMessage');
+    karma.mockRejectedValueOnce(new Error('unavailable'));
+    await dispatchMessage();
+    expect(options.logger.error).toHaveBeenCalledWith('Karma failed', expect.any(Error));
+    expect(options.storage.set).toHaveBeenCalledWith(
+      expect.stringMatching(/^link-entry:/),
+      expect.anything(),
+      expect.anything(),
+    );
+  });
+
+  test('a failed wave does not prevent a threaded greeting', async () => {
+    fetchMock.mockRejectedValueOnce(new Error('offline'));
+    await dispatchMessage({ text: 'hello <@U12345678>' });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body).thread_ts).toBe(message.ts);
+  });
+
+  test('unfurls successful Bluesky posts even when another request fails', async () => {
+    const good = 'https://bsky.app/profile/did:plc:good/post/abc';
+    const bad = 'https://bsky.app/profile/did:plc:bad/post/xyz';
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.includes('bad')) throw new Error('offline');
+      if (url.includes('chat.unfurl')) return Response.json({ ok: true });
+      return Response.json({
+        thread: {
+          post: {
+            author: { handle: 'example.com' },
+            record: { text: 'Hello', createdAt: '2026-01-01T00:00:00Z' },
+          },
+        },
+      });
+    });
+    await dispatchMessage({
+      type: 'link_shared',
+      message_ts: message.ts,
+      links: [{ url: bad }, { url: good }],
+    });
+    const call = fetchMock.mock.calls.find(([url]) => url.includes('chat.unfurl'));
+    expect(Object.keys(JSON.parse(call?.[1].body).unfurls)).toEqual([good]);
+  });
+
+  test('cleans links without recording history or sending language guidance', async () => {
+    await dispatchMessage(
+      { text: 'Hey guys, ' + message.text },
+      { linkTracking: false, inclusiveLanguage: false },
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).text).toBe(
+      'I removed the known tracking parameters.\n<https://x.com/user/status/1>',
+    );
+    expect(options.storage.list).not.toHaveBeenCalled();
+    expect(options.storage.get).not.toHaveBeenCalled();
+    expect(options.storage.set).not.toHaveBeenCalled();
+  });
+
+  test('keeps language guidance and history when cleaning is off', async () => {
+    await dispatchMessage({ text: 'Hey guys, ' + message.text }, { cleanLinks: false });
+    const reply = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(reply.text).toContain('promote inclusivity');
+    expect(reply.text).not.toContain('x.com/');
+    expect(options.storage.set).toHaveBeenCalledWith(
+      expect.stringMatching(/^link-entry:/),
+      expect.objectContaining({ url: 'https://x.com/user/status/1?a=abc' }),
+      expect.anything(),
+    );
+  });
+
+  test('only advertises enabled commands in ephemeral help', async () => {
+    await dispatchMessage(
+      { text: '<@U12345678> help' },
+      {
+        karma: false,
+        lostHours: false,
+        cleanLinks: false,
+        greetings: false,
+        inclusiveLanguage: false,
+      },
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe('https://slack.com/api/chat.postEphemeral');
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).text).toBe(
+      '*Available Commands*\n\n*Help*\n• `@camille help` - Show this help message',
+    );
+  });
+
+  test.each([
+    ['help', { text: '<@U12345678> help' }],
+    ['greetings', { text: 'hello <@U12345678>' }],
+    ['karma', { text: '<@U34567890> ++' }],
+    ['lostHours', { text: '<#C12345678|lost-hours> += 5' }],
+    ['linkTracking', { subtype: 'message_deleted', text: undefined, previous_message: message }],
+    [
+      'bluesky',
+      { type: 'link_shared', links: [{ url: 'https://bsky.app/profile/test.example/post/abc' }] },
+    ],
+  ] as const)('disabling %s prevents external work', async (key, event) => {
+    await dispatchMessage(event, { [key]: false });
+    expect(options.logger.error).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(options.storage.get).not.toHaveBeenCalled();
+    expect(options.storage.list).not.toHaveBeenCalled();
+    expect(options.storage.set).not.toHaveBeenCalled();
+    expect(options.storage.delete).not.toHaveBeenCalled();
+  });
 
   test('starts a thread without previews and continues to track the original link', async () => {
     await postMessage();
@@ -53,14 +434,14 @@ describe('clean link replies', () => {
       unfurl_media: false,
     });
     expect(options.storage.set).toHaveBeenCalledWith(
-      expect.stringMatching(/^link:/),
+      expect.stringMatching(/^link-entry:/),
       expect.objectContaining({ url: 'https://x.com/user/status/1?a=abc' }),
       expect.anything(),
     );
   });
 
   test.each([
-    ['rate limited', new Response('rate limited', { status: 429 })],
+    ['HTTP 429', new Response('rate limited', { status: 429 })],
     ['not_in_channel', new Response('{"ok":false,"error":"not_in_channel"}')],
   ])('logs %s and still tracks the original link', async (reason, response) => {
     fetchMock.mockResolvedValueOnce(response);
@@ -72,7 +453,7 @@ describe('clean link replies', () => {
     );
     expect(options.logger.debug).not.toHaveBeenCalledWith('Sent auto-response', expect.anything());
     expect(options.storage.set).toHaveBeenCalledWith(
-      expect.stringMatching(/^link:/),
+      expect.stringMatching(/^link-entry:/),
       expect.objectContaining({ url: 'https://x.com/user/status/1?a=abc' }),
       expect.anything(),
     );
@@ -89,7 +470,7 @@ describe('clean link replies', () => {
     await dispatchMessage({ text: `<@U34567890> ++ ${message.text}` });
 
     expect(options.storage.set).toHaveBeenCalledWith(
-      expect.stringMatching(/^link:/),
+      expect.stringMatching(/^link-entry:/),
       expect.objectContaining({ url: 'https://x.com/user/status/1?a=abc' }),
       expect.anything(),
     );

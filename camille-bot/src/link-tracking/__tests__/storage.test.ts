@@ -1,4 +1,11 @@
-import { normalizeUrl, storeLink } from '../storage';
+import {
+  getLinkData,
+  hasProcessedLinkShare,
+  normalizeUrl,
+  recordLinkDeletion,
+  storeLink,
+} from '../storage';
+import type { KVStore } from '../../shared/storage/kv-store';
 
 describe('Link Tracking Storage', () => {
   describe('normalizeUrl', () => {
@@ -139,108 +146,223 @@ describe('Link Tracking Storage', () => {
   });
 
   describe('storeLink', () => {
-    test('should store link data with the normalized URL', async () => {
-      // Mock KV Store
-      const mockKVStore = {
-        get: jest.fn(),
-        set: jest.fn().mockResolvedValue(undefined),
-        delete: jest.fn(),
-      };
+    test('stores each message under a separate expiring key', async () => {
+      const storage = createMemoryStore();
+      const first = linkData('111111111.111111', 'C12345');
+      const second = linkData('222222222.222222', 'C67890');
 
-      const linkData = {
-        url: 'https://example.com/page',
-        channelId: 'C12345',
-        messageId: '111111111.111111',
-        userId: 'U12345',
-        timestamp: '2023-03-01T12:00:00.000Z',
-      };
+      await storeLink('https://www.example.com/page', first, storage);
+      await storeLink('https://example.com/page', second, storage);
 
-      // By default, check if the link exists
-      mockKVStore.get.mockResolvedValue(null);
-
-      await storeLink('https://www.example.com/page', linkData, mockKVStore);
-
-      // Verify it stored with the normalized URL
-      expect(mockKVStore.get).toHaveBeenCalledWith('link:example.com/page');
-      expect(mockKVStore.set).toHaveBeenCalledWith(
-        'link:example.com/page',
-        linkData,
-        expect.any(Object),
+      expect(storage.entries).toHaveLength(2);
+      expect(storage.entries.every(([key]) => key.startsWith('link-entry:'))).toBe(true);
+      expect(storage.entries.every(([, , options]) => options?.expirationTtl === 604800)).toBe(
+        true,
       );
     });
 
-    test('should not overwrite existing link data when preserveOriginal is true', async () => {
-      // Mock KV Store
-      const mockKVStore = {
-        get: jest.fn(),
-        set: jest.fn().mockResolvedValue(undefined),
-        delete: jest.fn(),
-      };
+    test('reuses the same key when Slack retries the same message', async () => {
+      const storage = createMemoryStore();
+      const share = linkData('111111111.111111', 'C12345');
 
-      const existingLinkData = {
-        url: 'https://example.com/page',
-        channelId: 'C12345',
-        messageId: '111111111.111111',
-        userId: 'U12345',
-        timestamp: '2023-03-01T12:00:00.000Z',
-      };
+      await storeLink('https://example.com/page', share, storage);
+      await storeLink('https://example.com/page', share, storage);
 
-      const newLinkData = {
-        url: 'https://example.com/page',
-        channelId: 'C67890',
-        messageId: '222222222.222222',
-        userId: 'U67890',
-        timestamp: '2023-03-02T12:00:00.000Z',
-      };
-
-      // Simulate an existing link entry
-      mockKVStore.get.mockResolvedValue(existingLinkData);
-
-      // Store with preserveOriginal = true (default)
-      await storeLink('https://example.com/page', newLinkData, mockKVStore);
-
-      // Verify it checked for existing data but didn't overwrite
-      expect(mockKVStore.get).toHaveBeenCalledWith('link:example.com/page');
-      expect(mockKVStore.set).not.toHaveBeenCalled();
+      expect(new Set(storage.entries.map(([key]) => key)).size).toBe(1);
+      await expect(
+        hasProcessedLinkShare(
+          'https://example.com/page',
+          share.channelId,
+          share.messageId,
+          storage,
+        ),
+      ).resolves.toBe(true);
     });
 
-    test('should overwrite existing link data when preserveOriginal is false', async () => {
-      // Mock KV Store
-      const mockKVStore = {
-        get: jest.fn(),
-        set: jest.fn().mockResolvedValue(undefined),
-        delete: jest.fn(),
+    test('selects the earliest share after simultaneous writers complete', async () => {
+      const storage = createMemoryStore(true);
+      const earlier = linkData('111111111.111111', 'C12345');
+      const later = linkData('222222222.222222', 'C67890');
+
+      await Promise.all([
+        storeLink('https://example.com/page', later, storage),
+        storeLink('https://example.com/page', earlier, storage),
+      ]);
+
+      await expect(getLinkData('https://example.com/page', storage)).resolves.toEqual(earlier);
+      expect(storage.entries).toHaveLength(2);
+    });
+
+    test('a failed legacy lookup cannot prevent a deletion marker', async () => {
+      const storage = createMemoryStore();
+      const share = linkData('111111111.111111', 'C12345');
+      const url = 'https://example.com/page';
+      await storeLink(url, share, storage);
+      jest.spyOn(storage, 'get').mockRejectedValueOnce(new Error('offline'));
+      await expect(
+        recordLinkDeletion(url, share.channelId, share.messageId, storage),
+      ).rejects.toThrow('offline');
+      await expect(getLinkData(url, storage)).resolves.toBeNull();
+    });
+
+    test('uses only hashed keys for links too long for legacy KV keys', async () => {
+      const storage = createMemoryStore();
+      const url = 'https://example.com/' + 'a'.repeat(510);
+      const share = linkData('111111111.111111', 'C12345');
+      const get = jest.spyOn(storage, 'get');
+      await storeLink(url, share, storage);
+      await expect(getLinkData(url, storage)).resolves.toEqual(share);
+      await recordLinkDeletion(url, share.channelId, share.messageId, storage);
+      await expect(getLinkData(url, storage)).resolves.toBeNull();
+      expect(get).not.toHaveBeenCalledWith(expect.stringMatching(/^link:/));
+    });
+
+    test('keeps an earlier legacy record as the canonical share', async () => {
+      const legacy = linkData('111111111.111111', 'C12345');
+      const storage = createMemoryStore();
+      await storage.set('link:example.com/page', legacy);
+      await storeLink('https://example.com/page', linkData('222222222.222222', 'C67890'), storage);
+
+      await expect(getLinkData('https://example.com/page', storage)).resolves.toEqual(legacy);
+    });
+
+    test('hides a deleted legacy record even if physical cleanup fails', async () => {
+      const legacy = linkData('111111111.111111', 'C12345');
+      const storage = createMemoryStore();
+      await storage.set('link:example.com/page', legacy);
+      storage.delete = async () => {
+        throw new Error('delete failed');
       };
 
-      const existingLinkData = {
-        url: 'https://example.com/page',
-        channelId: 'C12345',
-        messageId: '111111111.111111',
-        userId: 'U12345',
-        timestamp: '2023-03-01T12:00:00.000Z',
-      };
+      await expect(
+        recordLinkDeletion('https://example.com/page', legacy.channelId, legacy.messageId, storage),
+      ).rejects.toThrow('delete failed');
+      await expect(getLinkData('https://example.com/page', storage)).resolves.toBeNull();
+    });
 
-      const newLinkData = {
-        url: 'https://example.com/page',
-        channelId: 'C67890',
-        messageId: '222222222.222222',
-        userId: 'U67890',
-        timestamp: '2023-03-02T12:00:00.000Z',
-      };
+    test('promotes the next share when the earliest message is deleted', async () => {
+      const storage = createMemoryStore();
+      const earlier = linkData('111111111.111111', 'C12345');
+      const later = linkData('222222222.222222', 'C67890');
+      await storeLink('https://example.com/page', earlier, storage);
+      await storeLink('https://example.com/page', later, storage);
 
-      // Simulate an existing link entry
-      mockKVStore.get.mockResolvedValue(existingLinkData);
-
-      // Store with preserveOriginal = false
-      await storeLink('https://example.com/page', newLinkData, mockKVStore, false);
-
-      // Verify it checked for existing data but did overwrite
-      expect(mockKVStore.get).not.toHaveBeenCalled();
-      expect(mockKVStore.set).toHaveBeenCalledWith(
-        'link:example.com/page',
-        newLinkData,
-        expect.any(Object),
+      await recordLinkDeletion(
+        'https://example.com/page',
+        earlier.channelId,
+        earlier.messageId,
+        storage,
       );
+      await expect(getLinkData('https://example.com/page', storage)).resolves.toEqual(later);
+    });
+
+    test('does not hide a share owned by another message', async () => {
+      const storage = createMemoryStore();
+      const share = linkData('111111111.111111', 'C12345');
+      await storeLink('https://example.com/page', share, storage);
+
+      await recordLinkDeletion(
+        'https://example.com/page',
+        share.channelId,
+        '999999999.999999',
+        storage,
+      );
+      await expect(getLinkData('https://example.com/page', storage)).resolves.toEqual(share);
+    });
+
+    test('keeps a deletion effective when the share write arrives afterward', async () => {
+      const storage = createMemoryStore();
+      const share = linkData('111111111.111111', 'C12345');
+
+      await recordLinkDeletion(
+        'https://example.com/page',
+        share.channelId,
+        share.messageId,
+        storage,
+      );
+      await storeLink('https://example.com/page', share, storage);
+
+      await expect(getLinkData('https://example.com/page', storage)).resolves.toBeNull();
+      await expect(
+        hasProcessedLinkShare(
+          'https://example.com/page',
+          share.channelId,
+          share.messageId,
+          storage,
+        ),
+      ).resolves.toBe(true);
+    });
+
+    test('continues past a page of deleted shares', async () => {
+      const storage = createMemoryStore();
+      const deletedShares = Array.from({ length: 500 }, (_, index) =>
+        linkData(`${String(100000000 + index)}.000001`, `C${index}`),
+      );
+
+      await Promise.all(
+        deletedShares.flatMap((share) => [
+          recordLinkDeletion('https://example.com/page', share.channelId, share.messageId, storage),
+          storeLink('https://example.com/page', share, storage),
+        ]),
+      );
+
+      const activeShare = linkData('999999999.999999', 'CACTIVE');
+      await storeLink('https://example.com/page', activeShare, storage);
+
+      await expect(getLinkData('https://example.com/page', storage)).resolves.toEqual(activeShare);
     });
   });
 });
+
+function linkData(messageId: string, channelId: string) {
+  return {
+    url: 'https://example.com/page',
+    channelId,
+    messageId,
+    userId: `U${channelId}`,
+    timestamp: new Date(Number(messageId.split('.')[0]) * 1000).toISOString(),
+  };
+}
+
+function createMemoryStore(synchronizeFirstTwoWrites = false): KVStore & {
+  entries: Array<[string, unknown, { expirationTtl?: number } | undefined]>;
+} {
+  const values = new Map<string, unknown>();
+  const entries: Array<[string, unknown, { expirationTtl?: number } | undefined]> = [];
+  let waitingWrites = 0;
+  let releaseWrites: (() => void) | undefined;
+  const writeBarrier = new Promise<void>((resolve) => {
+    releaseWrites = resolve;
+  });
+
+  return {
+    entries,
+    async get<T>(key: string): Promise<T | null> {
+      return (values.get(key) as T | undefined) ?? null;
+    },
+    async list({ prefix, limit, cursor }) {
+      const keys = [...values.keys()].filter((key) => key.startsWith(prefix)).sort();
+      const start = cursor ? Number(cursor) : 0;
+      const end = limit === undefined ? keys.length : start + limit;
+      return {
+        keys: keys.slice(start, end),
+        listComplete: end >= keys.length,
+        ...(end < keys.length ? { cursor: String(end) } : {}),
+      };
+    },
+    async set(key, value, options): Promise<void> {
+      if (synchronizeFirstTwoWrites && key.endsWith(':1-share')) {
+        waitingWrites += 1;
+        if (waitingWrites === 2) {
+          releaseWrites?.();
+        }
+        await writeBarrier;
+      }
+      values.set(key, value);
+      entries.push([key, value, options]);
+    },
+    async delete(key): Promise<void> {
+      values.delete(key);
+    },
+  };
+}

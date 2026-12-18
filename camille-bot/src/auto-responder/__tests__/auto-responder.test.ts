@@ -1,10 +1,10 @@
+import { allFeatures } from '../../shared/config/test-features';
 /**
  * Tests for the auto-responder module
  */
 
 import { processMessageForAutoResponse } from '../auto-responder';
 import type { Logger } from '../../shared/logging/logger';
-import type { Config } from '../../shared/config/config';
 
 // Mock logger
 const mockLogger: Logger = {
@@ -12,15 +12,6 @@ const mockLogger: Logger = {
   info: jest.fn(),
   warn: jest.fn(),
   error: jest.fn(),
-};
-
-// Mock config with a bot ID
-const mockConfig: Config = {
-  apiHost: 'https://example.com',
-  slackApiToken: 'test-token',
-  slackSigningSecret: 'test-secret',
-  slackBotId: 'U12345678',
-  slackCommunityId: 'T12345678',
 };
 
 describe('Auto-Responder Module', () => {
@@ -34,7 +25,7 @@ describe('Auto-Responder Module', () => {
         'hey guys, how is everyone doing?',
         'USER1',
         mockLogger,
-        mockConfig,
+        allFeatures,
       );
 
       expect(result.shouldRespond).toBe(true);
@@ -48,7 +39,7 @@ describe('Auto-Responder Module', () => {
         'what do you guys think about this feature?',
         'USER1',
         mockLogger,
-        mockConfig,
+        allFeatures,
       );
 
       expect(result.shouldRespond).toBe(true);
@@ -60,7 +51,7 @@ describe('Auto-Responder Module', () => {
         'thanks guys for your help!',
         'USER1',
         mockLogger,
-        mockConfig,
+        allFeatures,
       );
 
       expect(result.shouldRespond).toBe(true);
@@ -72,7 +63,7 @@ describe('Auto-Responder Module', () => {
         'hi guys, welcome to the channel',
         'USER1',
         mockLogger,
-        mockConfig,
+        allFeatures,
       );
 
       expect(result.shouldRespond).toBe(true);
@@ -84,7 +75,7 @@ describe('Auto-Responder Module', () => {
         'hey guys, what do you think about this?',
         'USER1',
         mockLogger,
-        mockConfig,
+        allFeatures,
       );
 
       expect(result.shouldRespond).toBe(true);
@@ -97,7 +88,7 @@ describe('Auto-Responder Module', () => {
         'hello everyone, how are you all?',
         'USER1',
         mockLogger,
-        mockConfig,
+        allFeatures,
       );
 
       expect(result.shouldRespond).toBe(false);
@@ -114,7 +105,7 @@ describe('Auto-Responder Module', () => {
         'hey guys',
         'USER1',
         mockLogger,
-        mockConfig,
+        allFeatures,
       );
 
       expect(result.shouldRespond).toBe(false);

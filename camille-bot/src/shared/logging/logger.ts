@@ -16,10 +16,10 @@ export enum LogLevel {
 }
 
 export interface Logger {
-  debug(message: string, meta?: Record<string, any>): void;
-  info(message: string, meta?: Record<string, any>): void;
-  warn(message: string, meta?: Record<string, any>): void;
-  error(message: string, error?: Error, meta?: Record<string, any>): void;
+  debug(message: string, meta?: Record<string, unknown>): void;
+  info(message: string, meta?: Record<string, unknown>): void;
+  warn(message: string, meta?: Record<string, unknown>): void;
+  error(message: string, error?: Error, meta?: Record<string, unknown>): void;
 }
 
 export class CloudflareLogger implements Logger {
@@ -29,42 +29,50 @@ export class CloudflareLogger implements Logger {
     this.context = context;
   }
 
-  debug(message: string, meta?: Record<string, any>): void {
+  debug(message: string, meta?: Record<string, unknown>): void {
     this.log(LogLevel.DEBUG, message, undefined, meta);
   }
 
-  info(message: string, meta?: Record<string, any>): void {
+  info(message: string, meta?: Record<string, unknown>): void {
     this.log(LogLevel.INFO, message, undefined, meta);
   }
 
-  warn(message: string, meta?: Record<string, any>): void {
+  warn(message: string, meta?: Record<string, unknown>): void {
     this.log(LogLevel.WARN, message, undefined, meta);
   }
 
-  error(message: string, error?: Error, meta?: Record<string, any>): void {
+  error(message: string, error?: Error, meta?: Record<string, unknown>): void {
     this.log(LogLevel.ERROR, message, error, meta);
   }
 
-  private log(level: LogLevel, message: string, error?: Error, meta?: Record<string, any>): void {
-    const logData: Record<string, any> = {
+  private log(
+    level: LogLevel,
+    message: string,
+    error?: Error,
+    meta?: Record<string, unknown>,
+  ): void {
+    // Only emit diagnostic fields we control. Errors may contain request bodies or URLs.
+    const logData: Record<string, unknown> = {
       level,
       context: this.context,
       message,
       timestamp: new Date().toISOString(),
-      ...meta,
     };
-
-    if (error) {
-      logData['error'] = {
-        message: error.message,
-        stack: error.stack,
-        name: error.name,
-      };
+    for (const key of [
+      'retryNum',
+      'retryReason',
+      'eventId',
+      'status',
+      'durationMs',
+      'linkCount',
+      'foundLinks',
+      'contextResponses',
+      'unfurlCount',
+    ]) {
+      const value = meta?.[key];
+      if (typeof value === 'number' || typeof value === 'string') logData[key] = value;
     }
-
-    // Use console.log for both local development and Cloudflare production
-    // - In local dev: Logs appear in terminal
-    // - In production: Logs appear in Cloudflare dashboard
+    if (error) logData['errorType'] = error.name;
     console.log(JSON.stringify(logData));
   }
 }

@@ -15,6 +15,7 @@ describe('Karma Storage', () => {
     // Setup mock
     mockStorage = {
       get: jest.fn(),
+      list: jest.fn(),
       set: jest.fn(),
       delete: jest.fn(),
     } as unknown as jest.Mocked<KVStore>;
@@ -135,35 +136,19 @@ describe('Karma Storage', () => {
       expect(result[2]?.karma.points).toBe(21);
     });
 
-    test('should handle corrupted leaderboard data', async () => {
-      // Simulate corrupted data by returning a non-array
-      mockStorage.get.mockImplementation(async (key: string) => {
-        if (key === 'karma:leaderboard') {
-          return { corrupted: true };
-        }
-        return null;
-      });
+    test.each([{ corrupted: true }, [null], [{}]])(
+      'rejects malformed leaderboard %j',
+      async (value) => {
+        mockStorage.get.mockResolvedValueOnce(value);
+        await expect(getKarmaLeaderboard(mockStorage)).rejects.toThrow('Invalid karma leaderboard');
+      },
+    );
 
-      const result = await getKarmaLeaderboard(mockStorage);
-
-      // Should return fallback data
-      expect(result).toHaveLength(3);
-      expect(result[0]?.karma.points).toBeGreaterThan(0);
-    });
-
-    test('should handle empty leaderboard', async () => {
-      mockStorage.get.mockImplementation(async (key: string) => {
-        if (key === 'karma:leaderboard') {
-          return [];
-        }
-        return null;
-      });
-
-      const result = await getKarmaLeaderboard(mockStorage);
-
-      // Should return fallback data
-      expect(result).toHaveLength(3);
-      expect(result[0]?.karma.points).toBeGreaterThan(0);
+    test('rejects a corrupt stored score', async () => {
+      mockStorage.get
+        .mockResolvedValueOnce([{ userId: USER_1 }])
+        .mockResolvedValueOnce({ points: '42' });
+      await expect(getKarmaLeaderboard(mockStorage)).rejects.toThrow('Invalid karma score');
     });
 
     test('should respect the limit parameter', async () => {

@@ -1,3 +1,4 @@
+import { allFeatures } from '../../shared/config/test-features';
 /**
  * Tests for karma functionality
  */
@@ -6,7 +7,6 @@ import type { Logger } from '../../shared/logging/logger';
 import type { KVStore } from '../../shared/storage/kv-store';
 import { processKarmaMessage } from '../karma';
 import type { KarmaData } from '../storage';
-import { createKarmaQueryRegex, createLeaderboardRegex } from '../../shared/regex/patterns';
 
 // Setup constants and mocks at the top
 let mockStorage: jest.Mocked<KVStore>;
@@ -24,6 +24,7 @@ describe('Karma Module', () => {
     // Mock storage
     mockStorage = {
       get: jest.fn(),
+      list: jest.fn(),
       set: jest.fn(),
       delete: jest.fn(),
     } as unknown as jest.Mocked<KVStore>;
@@ -369,12 +370,45 @@ describe('Karma Module', () => {
   });
 
   describe('Leaderboard', () => {
+    const config = {
+      slackBotId: BOT_ID,
+      features: allFeatures,
+      slackCommunityId: 'COMM123',
+      apiHost: 'https://example.com',
+    };
+    const request = () =>
+      processKarmaMessage(
+        '<@BOT123|camille> leaderboard',
+        SENDER_USER_ID,
+        mockStorage,
+        mockLogger,
+        config,
+      );
+
+    test.each([{ index: null }, { index: [] }])(
+      'reports an empty leaderboard without probing user IDs (%j)',
+      async ({ index }) => {
+        mockStorage.get.mockResolvedValueOnce(index);
+        expect((await request()).response).toContain('currently empty');
+        expect(mockStorage.get).toHaveBeenCalledTimes(1);
+        expect(mockStorage.set).not.toHaveBeenCalled();
+      },
+    );
+
+    test('reports a failed leaderboard read instead of showing scores', async () => {
+      mockStorage.get.mockRejectedValueOnce(new Error('unavailable'));
+      expect((await request()).response).toBe(
+        'Sorry, there was an error retrieving the karma leaderboard.',
+      );
+    });
+
     test('should handle karma leaderboard request with "@camille leaderboard" format', async () => {
       const message = '<@BOTID|camille> leaderboard';
 
       // Mock config with matching bot ID
       const mockConfig = {
         slackBotId: 'BOTID',
+        features: allFeatures,
         slackCommunityId: 'COMM123',
         apiHost: 'https://example.com',
       };
@@ -411,57 +445,79 @@ describe('Karma Module', () => {
       expect(result.response).toBeDefined();
       expect(result.response).toContain('Karma Leaderboard');
     });
+
+    test('should pass the configured Slack token when resolving leaderboard names', async () => {
+      const fetchSpy = jest.spyOn(globalThis, 'fetch').mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            ok: true,
+            user: { real_name: 'Test User' },
+          }),
+          {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          },
+        ),
+      );
+
+      mockStorage.get.mockImplementation(async (key: string) => {
+        if (key === 'karma:leaderboard') {
+          return [{ userId: USER_1, points: 15 }];
+        }
+        if (key === `karma:${USER_1}`) {
+          return { points: 15, lastUpdated: new Date().toISOString() } as KarmaData;
+        }
+        return null;
+      });
+
+      try {
+        const result = await processKarmaMessage(
+          '<@BOTID|camille> leaderboard',
+          SENDER_USER_ID,
+          mockStorage,
+          mockLogger,
+          {
+            slackBotId: 'BOTID',
+            features: allFeatures,
+            slackCommunityId: 'COMM123',
+            slackApiToken: 'test-slack-token',
+            apiHost: 'https://example.com',
+          },
+        );
+
+        expect(fetchSpy).toHaveBeenCalledWith(`https://slack.com/api/users.info?user=${USER_1}`, {
+          method: 'GET',
+          headers: {
+            Authorization: 'Bearer test-slack-token',
+            'Content-Type': 'application/json',
+          },
+        });
+        expect(result.response).toContain('Test User');
+      } finally {
+        fetchSpy.mockRestore();
+      }
+    });
   });
 
   describe('Bot ID Recognition', () => {
     // Mock config with bot ID
     const mockConfig = {
       slackBotId: BOT_ID,
+      features: allFeatures,
       slackCommunityId: 'COMM123',
       apiHost: 'https://example.com',
     };
 
-    // We need to manually create and apply the regexes for testing, since they're shared variables
-    const KARMA_QUERY_REGEX = createKarmaQueryRegex(BOT_ID);
-    const LEADERBOARD_REGEX = createLeaderboardRegex(BOT_ID);
-
-    // Create test version of the processKarmaMessage function with fixed regexes
-    const testProcessMessage = async (message: string, sender: string) => {
-      // First let's check if the message matches our test regexes
-      console.log('TEST - Message:', message);
-      console.log('TEST - Karma query match:', KARMA_QUERY_REGEX.test(message));
-      console.log('TEST - Leaderboard match:', LEADERBOARD_REGEX.test(message));
-
-      if (LEADERBOARD_REGEX.test(message)) {
-        console.log('TEST - Using prepared leaderboard response');
-        // This is a leaderboard request
-        return {
-          response:
-            '*:trophy: Karma Leaderboard :trophy:*\n\n:first_place_medal: *<@UAAAAA>* - 15 points\n:second_place_medal: *<@UBBBBB>* - 10 points\n:third_place_medal: *<@U67890>* - 5 points\n',
-        };
-      }
-
-      if (KARMA_QUERY_REGEX.test(message)) {
-        console.log('TEST - Using prepared karma query response');
-        const match = message.match(KARMA_QUERY_REGEX);
-        const targetId = match ? match[1] : '';
-        return {
-          response: `<@${targetId}> has 5 karma points.`,
-        };
-      }
-
-      // Fall back to normal processing if it's not a command
-      return processKarmaMessage(message, sender, mockStorage, mockLogger, mockConfig);
-    };
-
     test('should process commands directed at the bot', async () => {
-      console.log('Testing bot recognition for leaderboard');
-
       const message = '<@BOT123|camille> leaderboard';
 
-      const result = await testProcessMessage(message, SENDER_USER_ID);
-
-      console.log('Test result:', result);
+      const result = await processKarmaMessage(
+        message,
+        SENDER_USER_ID,
+        mockStorage,
+        mockLogger,
+        mockConfig,
+      );
 
       expect(result.response).toBeDefined();
       expect(result.response).toContain('Karma Leaderboard');
@@ -470,20 +526,28 @@ describe('Karma Module', () => {
     test('should ignore commands directed at other users', async () => {
       const message = '<@SOMEONE_ELSE|user> leaderboard';
 
-      const result = await testProcessMessage(message, SENDER_USER_ID);
+      const result = await processKarmaMessage(
+        message,
+        SENDER_USER_ID,
+        mockStorage,
+        mockLogger,
+        mockConfig,
+      );
 
       // No response since command is not directed at our bot
       expect(result.response).toBeUndefined();
     });
 
     test('should process karma query directed at the bot', async () => {
-      console.log('Testing bot recognition for karma query');
-
       const message = `<@BOT123|camille> karma <@${TARGET_USER_ID}>`;
 
-      const result = await testProcessMessage(message, SENDER_USER_ID);
-
-      console.log('Test result:', result);
+      const result = await processKarmaMessage(
+        message,
+        SENDER_USER_ID,
+        mockStorage,
+        mockLogger,
+        mockConfig,
+      );
 
       expect(result.response).toBeDefined();
       expect(result.response).toContain(`<@${TARGET_USER_ID}>`);
@@ -493,7 +557,13 @@ describe('Karma Module', () => {
     test('should ignore karma query directed at other users', async () => {
       const message = `<@SOMEONE_ELSE|user> karma <@${TARGET_USER_ID}>`;
 
-      const result = await testProcessMessage(message, SENDER_USER_ID);
+      const result = await processKarmaMessage(
+        message,
+        SENDER_USER_ID,
+        mockStorage,
+        mockLogger,
+        mockConfig,
+      );
 
       // No response since command is not directed at our bot
       expect(result.response).toBeUndefined();

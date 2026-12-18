@@ -4,11 +4,62 @@
  * Tests for Slack API messaging functions including MissingScopeError handling
  */
 
-import { MissingScopeError, getSlackChannelInfo, updateSlackChannelTopic } from '../messaging';
+import {
+  addSlackReaction,
+  MissingScopeError,
+  getSlackChannelInfo,
+  sendSlackEphemeralMessage,
+  sendSlackMessage,
+  updateSlackChannelTopic,
+} from '../messaging';
 
 // Mock global fetch
 const mockFetch = jest.fn() as jest.MockedFunction<typeof fetch>;
 global.fetch = mockFetch;
+
+describe('Slack write responses', () => {
+  beforeEach(() => {
+    mockFetch.mockReset();
+    mockFetch.mockResolvedValue(
+      new Response(JSON.stringify({ ok: false, error: 'channel_not_found' }), { status: 200 }),
+    );
+  });
+
+  test('explains the missing scope when Slack rejects a message', async () => {
+    mockFetch.mockResolvedValueOnce(Response.json({ ok: false, error: 'missing_scope' }));
+    await expect(
+      sendSlackMessage({ channel: 'C12345', text: 'hello', token: 'test-token' }),
+    ).rejects.toMatchObject({ name: 'MissingScopeError', neededScope: 'chat:write' });
+  });
+
+  test('rejects logical chat.postMessage failures returned with HTTP 200', async () => {
+    await expect(
+      sendSlackMessage({ channel: 'C12345', text: 'hello', token: 'test-token' }),
+    ).rejects.toThrow('channel_not_found');
+  });
+
+  test('rejects logical chat.postEphemeral failures returned with HTTP 200', async () => {
+    await expect(
+      sendSlackEphemeralMessage({
+        channel: 'C12345',
+        text: 'hello',
+        user: 'U12345',
+        token: 'test-token',
+      }),
+    ).rejects.toThrow('channel_not_found');
+  });
+
+  test('rejects logical reactions.add failures returned with HTTP 200', async () => {
+    await expect(
+      addSlackReaction({
+        channel: 'C12345',
+        timestamp: '123.456',
+        reaction: 'wave',
+        token: 'test-token',
+      }),
+    ).rejects.toThrow('channel_not_found');
+  });
+});
 
 describe('MissingScopeError', () => {
   test('should create error with correct properties', () => {
@@ -182,4 +233,11 @@ describe('updateSlackChannelTopic', () => {
       expect((error as MissingScopeError).neededScope).toBe('channels:write.topic');
     }
   });
+});
+
+test('does not treat an HTTP failure as a successful topic update', async () => {
+  mockFetch.mockResolvedValueOnce(Response.json({ ok: true }, { status: 503 }));
+  await expect(
+    updateSlackChannelTopic({ channel: 'C123', topic: 'changed', token: 'test' }),
+  ).rejects.toThrow('HTTP 503');
 });

@@ -6,7 +6,7 @@ Work through one phase per pull request. Verify each milestone locally, record t
 
 - [x] 1. Project foundations. Start from main at 9e8f31b, share project instructions and the verification skill through dotagents, document contributor and operator workflows, and require explicit dispatch for production.
 - [x] 2. Development infrastructure. Reconcile tooling, pin Node and pnpm, generate Worker types, format separately, enable strict checks, unify CI, harden releases and group monthly Dependabot updates.
-- [ ] 3. Behavioral correctness. Reconcile Slack authentication, acknowledgement, retries, immutable link records, real leaderboard results, community flags, partial writes and independent feature failures.
+- [x] 3. Behavioral correctness. Reconcile Slack authentication, acknowledgement, retries, immutable link records, real leaderboard results, community flags, partial writes and independent feature failures.
 - [ ] 4. Testing. Preserve Jest coverage through Vitest migration, then audit fixtures, Worker integration and parser properties.
 - [ ] 5. Architecture. Separate runtime validation, Slack dispatch, transport and feature modules within one Worker.
 - [ ] 6. Operations. Review storage consistency, safe native Cloudflare diagnostics and community onboarding.
@@ -25,3 +25,13 @@ The Worker uses Node compatibility for crypto, so Worker types include Node whil
 During review, a simulated interrupted transfer returned the expected HTTP status and still allowed promotion. The release script now checks that both HTTP transfers finish successfully. The regression test failed before the fix and passed afterward.
 
 The local setup guide points to `camille-bot/.dev.vars`. An isolated Git check caught the unprotected root file before the fix and now covers both locations, named environments and the tracked template. The release guard accepted the account from the original workflow and rejected a different ID offline.
+
+## Behavioral correctness
+
+- [x] Verify Slack signatures before parsing, enforce workspace ownership and acknowledge independently of pending work.
+- [x] Centralize Slack calls, gate features and help together, and isolate independent failures.
+- [x] Distinguish rejected, uncertain and partially completed lost-hours writes.
+- [x] Read real leaderboard scores and keep immutable link records compatible with old shares.
+- [x] Assess concurrency. Separate keys keep concurrent link shares distinct. KV score and leaderboard writes still race, and two Slack topic writers can read the same starting total. Evaluate per-user and per-channel coordination in phase 6. Whole-event deduplication would suppress recovery of unrelated work.
+
+A frozen offline install and local Worker smoke test covered signed callbacks and challenges, changed bytes, missing headers, wrong workspace, malformed JSON and removed debug routes. The local gate passed 237 Jest tests, type checks, lint, formatting, generated binding checks, simulated releases and a dry run. No live Slack or production operation ran.

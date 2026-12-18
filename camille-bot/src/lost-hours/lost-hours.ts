@@ -16,6 +16,7 @@ import {
   updateSlackChannelDescription,
   sendSlackMessage,
   MissingScopeError,
+  SlackRejection,
 } from '../shared/slack/messaging';
 
 /**
@@ -23,6 +24,8 @@ import {
  */
 enum ProcessingStatus {
   SUCCESS = 'success',
+  PARTIAL = 'partial',
+  UNCERTAIN = 'uncertain',
   NO_MATCH = 'no_match',
   ERROR = 'error',
 }
@@ -59,11 +62,6 @@ export async function processLostHoursMessage(
   config: Config,
 ): Promise<LostHoursResult> {
   try {
-    logger.debug('Processing message for lost-hours', {
-      textPreview: messageText.substring(0, 50),
-      userId,
-    });
-
     // Ensure we have an API token
     if (!config.slackApiToken) {
       logger.error('Cannot process lost-hours: API token is missing');
@@ -90,7 +88,6 @@ export async function processLostHoursMessage(
 
     if (malformedRegex.test(messageText)) {
       logger.warn('Detected malformed negative syntax in lost-hours command', {
-        messageText: messageText.substring(0, 100),
         userId,
       });
       return {
@@ -107,12 +104,6 @@ export async function processLostHoursMessage(
     // Check if message contains lost-hours increment pattern
     // Reset regex state before testing
     lostHoursIncrementRegex.lastIndex = 0;
-
-    logger.debug('Testing lost-hours regex', {
-      pattern: lostHoursIncrementRegex.toString(),
-      messageText: messageText,
-      expectedChannelId: lostHoursChannelId,
-    });
 
     const match = lostHoursIncrementRegex.exec(messageText);
 
@@ -158,17 +149,12 @@ export async function processLostHoursMessage(
     });
 
     const currentTopic = channelInfo.topic;
-    logger.debug('Retrieved current topic', {
-      topic: currentTopic,
-    });
 
     // Parse current hours from topic
     const currentHours = parseTopicForHours(currentTopic, logger);
 
     if (currentHours === null) {
-      logger.error('Failed to parse current hours from topic', undefined, {
-        topic: currentTopic,
-      });
+      logger.error('Failed to parse current hours from topic', undefined, {});
       return {
         status: ProcessingStatus.ERROR,
         response:
@@ -196,17 +182,39 @@ export async function processLostHoursMessage(
     const newTopic = generateUpdatedTopic(currentTopic, newHours, logger);
 
     // Update both the channel topic and description (they should stay in sync)
-    await updateSlackChannelTopic({
-      channel: lostHoursChannelId,
-      topic: newTopic,
-      token: config.slackApiToken,
-    });
-
-    await updateSlackChannelDescription({
-      channel: lostHoursChannelId,
-      purpose: newTopic,
-      token: config.slackApiToken,
-    });
+    try {
+      await updateSlackChannelTopic({
+        channel: lostHoursChannelId,
+        topic: newTopic,
+        token: config.slackApiToken,
+      });
+    } catch (error) {
+      if (error instanceof MissingScopeError || error instanceof SlackRejection) throw error;
+      logger.warn('Lost-hours topic write could not be confirmed');
+      return {
+        status: ProcessingStatus.UNCERTAIN,
+        response:
+          'I couldn’t confirm the update. Check the channel topic before trying again to avoid counting those hours twice.',
+      };
+    }
+    try {
+      await updateSlackChannelDescription({
+        channel: lostHoursChannelId,
+        purpose: newTopic,
+        token: config.slackApiToken,
+      });
+    } catch {
+      logger.warn('Lost-hours purpose write could not be confirmed');
+      return {
+        status: ProcessingStatus.PARTIAL,
+        oldHours: currentHours,
+        newHours,
+        increment: changeValue,
+        response:
+          formatSuccessResponse(currentHours, newHours, changeValue) +
+          ' I saved the topic but couldn’t confirm the channel description. Don’t repeat the command.',
+      };
+    }
 
     logger.info('Successfully updated lost hours', {
       oldHours: currentHours,
@@ -230,7 +238,6 @@ export async function processLostHoursMessage(
         logger.info('Cross-posted lost hours context to #lost-hours', {
           sourceChannel,
           userId,
-          context: context.substring(0, 100),
         });
       } catch (error) {
         logger.error(
@@ -286,7 +293,7 @@ function parseTopicForHours(topic: string, logger: Logger): number | null {
     const match = hoursRegex.exec(topic);
 
     if (!match?.[1]) {
-      logger.warn('Could not match hours pattern in topic', { topic });
+      logger.warn('Could not match hours pattern in topic');
       return null;
     }
 
@@ -325,11 +332,6 @@ function generateUpdatedTopic(currentTopic: string, newHours: number, logger: Lo
     const replacement = `Cumulatively, ${formattedHours} ${hoursWord} lost`;
 
     const newTopic = currentTopic.replace(hoursRegex, replacement);
-
-    logger.debug('Generated new topic', {
-      oldTopic: currentTopic,
-      newTopic,
-    });
 
     return newTopic;
   } catch (error) {
