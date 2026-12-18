@@ -36,7 +36,7 @@ Camille is an extensible Slack bot designed to enhance community management and 
 
 Each deployment serves one Slack workspace. Set `vars.SLACK_COMMUNITY_ID` in [wrangler.jsonc](camille-bot/wrangler.jsonc) and turn off anything you don’t want in `vars.FEATURES`. For instance, leave `cleanLinks` on and turn `linkTracking` off if you want Camille to clean links without keeping a history of who shared them.
 
-All eight switches default to on. After changing them, run `pnpm types:generate` and `pnpm check`. Commit the updated configuration and generated types together. Changes take effect on deployment. See [workspace settings](project_docs/documentation.md#workspace-settings) for details.
+All eight switches default to on, including `blueskyUnfurls` for Bluesky previews. After changing them, run `pnpm types:generate` and `pnpm check`. Commit the updated configuration and generated types together. Changes take effect on deployment. See [workspace settings](project_docs/documentation.md#workspace-settings) for details.
 
 ## Getting started
 

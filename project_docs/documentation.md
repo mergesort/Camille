@@ -122,7 +122,7 @@ The eight switches in `vars.FEATURES` apply to one workspace per deployment. Set
 | `karma` | Updates scores and answers karma and leaderboard queries. |
 | `lostHours` | Updates the topic and purpose of the channel set in `LOST_HOURS_CHANNEL_ID`. Leave the channel unset to skip this feature. |
 | `linkTracking` | Records shares and deletions and replies with earlier discussions. Turning it off stops new work. Existing records expire on their own. |
-| `bluesky` | Unfurls Bluesky posts for Slack’s `link_shared` event. |
+| `blueskyUnfurls` | Unfurls Bluesky posts for Slack’s `link_shared` event. |
 
 ## Delivery and storage
 
@@ -130,7 +130,7 @@ Camille verifies the signature over the original bytes before parsing JSON. A mi
 
 Camille acknowledges callbacks while the Worker finishes processing them with `waitUntil`. A failed Slack notification doesn’t cancel unrelated writes. Cloudflare samples 10% of requests. For a sampled callback, follow the Slack event ID from acknowledgement through feature decisions, completed Slack sends and background processing time. Link logs identify links by position within the message and report deletion counts. They omit message text, URLs and raw error details. The old diagnostic routes are gone.
 
-Shares and deletions have separate message-specific `link-entry:` keys. A share expires one week after the Slack message was posted, even if a retry writes it later. Deletion markers last a week from deletion. Camille also reads older `link:` records until they expire. When Slack marks a retry, Camille can finish recording the link without posting another context reply. KV is eventually consistent, so another Worker may briefly see an older result.
+Shares and deletions have separate message-specific `link:<url-hash>:` keys. A share expires one week after the Slack message was posted, even if a retry writes it later. Deletion markers last a week from deletion. History starts fresh when this version is deployed. Camille ignores old `link:<normalized-url>` records and leaves them to expire within a week of their last write. When Slack marks a retry, Camille can finish recording the link without posting another context reply. KV is eventually consistent, so another Worker may briefly see an older result.
 
 The karma leaderboard uses stored scores. An empty leaderboard and a storage failure produce different replies. Karma totals and lost-hours updates still use read-modify-write operations. Concurrent increments can overwrite one another and repeated events can count twice.
 

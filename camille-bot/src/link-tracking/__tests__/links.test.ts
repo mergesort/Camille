@@ -1,3 +1,4 @@
+import { createMemoryStore } from '../test-store';
 import { processMessageLinks, processMessageDeletion } from '../links';
 import type { KVStore } from '../../shared/storage/kv-store';
 import type { Logger } from '../../shared/logging/logger';
@@ -109,357 +110,101 @@ describe('Link Tracking', () => {
       expect(mockKVStore.set).toHaveBeenCalledTimes(1);
     });
 
-    test('should treat a retry of the same message as idempotent', async () => {
-      const currentShare = {
-        url: 'https://example-site.com/article',
-        channelId: 'C12345',
-        messageId: '123456789.123456',
-        userId: 'U12345',
-        timestamp: '2023-03-01T12:00:00.000Z',
-      };
-      mockKVStore.list.mockResolvedValue({
-        keys: ['link-entry:canonical:1-share'],
-        listComplete: true,
+    const original = {
+      text: '<https://example-site.com/article>',
+      ts: '123456788.111111',
+      channel: 'C12345',
+      user: 'U54321',
+    };
+    const reshare = { ...original, ts: '123456789.123456', user: 'U12345' };
+
+    test('a repeated delivery does not write or reply twice', async () => {
+      const storage = createMemoryStore();
+      await processMessageLinks(original, storage, mockLogger);
+      const retry = await processMessageLinks(original, storage, mockLogger);
+      expect(retry.response).toBeUndefined();
+      expect(storage.entries).toHaveLength(1);
+    });
+
+    test('a Slack retry records a missing share without sending context', async () => {
+      const storage = createMemoryStore();
+      await processMessageLinks(original, storage, mockLogger);
+      const result = await processMessageLinks(reshare, storage, mockLogger, {
+        suppressContextResponse: true,
       });
-      mockKVStore.get.mockImplementation(async (key: string) =>
-        key.startsWith('link-entry:') ? currentShare : null,
-      );
-
-      const result = await processMessageLinks(
-        {
-          text: 'Check out <https://example-site.com/article>',
-          ts: currentShare.messageId,
-          channel: currentShare.channelId,
-          user: currentShare.userId,
-        },
-        mockKVStore,
-        mockLogger,
-      );
-
       expect(result.response).toBeUndefined();
-      expect(mockKVStore.set).not.toHaveBeenCalled();
+      expect(storage.entries).toHaveLength(2);
     });
 
-    test('should suppress link context on a Slack retry', async () => {
-      const previousLink = {
-        url: 'https://example-site.com/article',
-        channelId: 'C12345',
-        messageId: '111111111.111111',
-        userId: 'U54321',
-        timestamp: '2023-03-01T12:00:00.000Z',
-      };
-      mockKVStore.get.mockImplementation(async (key: string) =>
-        key.includes('example-site.com') ? previousLink : null,
-      );
-
-      const result = await processMessageLinks(
-        {
-          text: 'Check out <https://example-site.com/article>',
-          ts: '123456789.123456',
-          channel: 'C12345',
-          user: 'U12345',
-        },
-        mockKVStore,
-        mockLogger,
-        { suppressContextResponse: true },
-      );
-
-      expect(result.response).toBeUndefined();
-      expect(mockKVStore.set).toHaveBeenCalledTimes(1);
-    });
-
-    test('should return link context from only one concurrent delivery', async () => {
-      const previousLink = {
-        url: 'https://example-site.com/article',
-        channelId: 'C12345',
-        messageId: '111111111.111111',
-        userId: 'U54321',
-        timestamp: '2023-03-01T12:00:00.000Z',
-      };
-      mockKVStore.get.mockImplementation(async (key: string) =>
-        key.includes('example-site.com') ? previousLink : null,
-      );
-      const message = {
-        text: 'Check out <https://example-site.com/article>',
-        ts: '123456789.123456',
-        channel: 'C12345',
-        user: 'U12345',
-      };
-
+    test('concurrent deliveries produce one context reply and one new share', async () => {
+      const storage = createMemoryStore();
+      await processMessageLinks(original, storage, mockLogger);
       const results = await Promise.all([
-        processMessageLinks(message, mockKVStore, mockLogger),
-        processMessageLinks(message, mockKVStore, mockLogger),
+        processMessageLinks(reshare, storage, mockLogger),
+        processMessageLinks(reshare, storage, mockLogger),
       ]);
-
       expect(results.filter((result) => result.response)).toHaveLength(1);
-      expect(mockKVStore.set).toHaveBeenCalledTimes(1);
+      expect(storage.entries).toHaveLength(2);
     });
 
-    test('should not recreate a link after its message was deleted', async () => {
-      mockKVStore.list.mockResolvedValue({
-        keys: ['link-entry:canonical:0-deleted'],
-        listComplete: true,
-      });
-      mockKVStore.get.mockImplementation(async (key: string) =>
-        key.endsWith(':0-deleted') ? true : null,
-      );
-
-      const result = await processMessageLinks(
-        {
-          text: 'Check out <https://example-site.com/article>',
-          ts: '123456789.123456',
-          channel: 'C12345',
-          user: 'U12345',
-        },
-        mockKVStore,
-        mockLogger,
-      );
-
+    test('a late delivery cannot recreate a deleted share', async () => {
+      const storage = createMemoryStore();
+      await processMessageDeletion(original, storage, mockLogger);
+      const result = await processMessageLinks(original, storage, mockLogger);
       expect(result.response).toBeUndefined();
-      expect(mockKVStore.set).not.toHaveBeenCalled();
+      expect(storage.entries).toHaveLength(1);
     });
 
-    test('should identify when a link was previously shared by another user', async () => {
-      // Set up a previously shared link
-      const previousLink = {
-        url: 'https://example-site.com/article',
-        channelId: 'C12345',
-        messageId: '111111111.111111',
-        userId: 'U54321', // Different user
-        timestamp: '2023-03-01T12:00:00.000Z',
-      };
-
-      // Mock that we'll find the previous link
-      mockKVStore.get.mockImplementation(async (key: string) => {
-        if (key.includes('example-site.com')) {
-          return previousLink;
-        }
-        return null;
-      });
-
-      const message = {
-        text: 'Check out <https://example-site.com/article>',
-        ts: '123456789.123456',
-        channel: 'C12345',
-        user: 'U12345',
-      };
-
-      const result = await processMessageLinks(message, mockKVStore, mockLogger);
-
-      // Verify link was detected
+    test.each([
+      ['another user a second later', reshare],
+      ['the same user', { ...reshare, user: original.user }],
+      ['a URL variant', { ...reshare, text: '<http://www.example-site.com/article>' }],
+    ] as const)('links to the original discussion for a reshare by %s', async (_, message) => {
+      const storage = createMemoryStore();
+      await processMessageLinks(original, storage, mockLogger);
+      const result = await processMessageLinks(message, storage, mockLogger);
       expect(result.linksFound).toHaveLength(1);
-      expect(result.linksFound).toContain('https://example-site.com/article');
-
-      // Verify response was generated
-      expect(result.response).toBeDefined();
-      expect(result.response).toContain('also being discussed');
-      expect(result.response).toContain('C12345');
-
-      // Existing shares are read for context; this message is stored separately.
-      expect(mockKVStore.get).toHaveBeenCalled();
-      expect(mockKVStore.set).toHaveBeenCalledTimes(1);
+      expect(result.response).toContain(
+        '<https://slack.com/archives/C12345/p123456788111111|this message> in this channel',
+      );
+      expect(storage.entries).toHaveLength(2);
     });
 
-    test('should notify when a different message shared the link moments earlier', async () => {
-      const previousLink = {
-        url: 'https://example-site.com/article',
-        channelId: 'C12345',
-        messageId: '111111111.111111',
-        userId: 'U54321',
-        timestamp: new Date().toISOString(),
-      };
-      mockKVStore.get.mockImplementation(async (key: string) =>
-        key.includes('example-site.com') ? previousLink : null,
-      );
-
-      const result = await processMessageLinks(
-        {
-          text: 'Check out <https://example-site.com/article>',
-          ts: '123456789.123456',
-          channel: 'C12345',
-          user: 'U12345',
-        },
-        mockKVStore,
+    test.each([
+      ['C12345', 'this channel'],
+      ['C99999', '<#C12345>'],
+    ])('links back to a threaded share from %s', async (channel, location) => {
+      const storage = createMemoryStore();
+      await processMessageLinks(
+        { ...original, thread_ts: '123456780.000000' },
+        storage,
         mockLogger,
       );
-
-      expect(result.response).toContain('also being discussed');
-    });
-
-    test('should handle link URL variations and still detect previous shares', async () => {
-      // Set up a previously shared link with one URL format
-      const previousLink = {
-        url: 'https://example-site.com/article',
-        channelId: 'C12345',
-        messageId: '111111111.111111',
-        userId: 'U54321', // Different user
-        timestamp: '2023-03-01T12:00:00.000Z',
-      };
-
-      // Mock that we'll find the previous link even with a different URL format
-      mockKVStore.get.mockImplementation(async (key: string) => {
-        if (key.includes('example-site.com')) {
-          return previousLink;
-        }
-        return null;
-      });
-
-      // Use a different URL format in the new message
-      const message = {
-        text: 'Check out <http://www.example-site.com/article>',
-        ts: '123456789.123456',
-        channel: 'C12345',
-        user: 'U12345',
-      };
-
-      const result = await processMessageLinks(message, mockKVStore, mockLogger);
-
-      // Verify link was detected
-      expect(result.linksFound).toHaveLength(1);
-
-      // Verify response was generated, confirming URL normalization worked
-      expect(result.response).toBeDefined();
-      expect(result.response).toContain('also being discussed');
-      expect(result.response).toContain('C12345');
-    });
-
-    test('should notify when a user reshares their own link', async () => {
-      // Set up a previously shared link by the same user
-      const previousLink = {
-        url: 'https://example-site.com/article',
-        channelId: 'C12345',
-        messageId: '111111111.111111',
-        userId: 'U12345', // Same user
-        timestamp: '2023-03-01T12:00:00.000Z',
-      };
-
-      // Mock that we'll find the previous link
-      mockKVStore.get.mockImplementation(async (key: string) => {
-        if (key.includes('example-site.com')) {
-          return previousLink;
-        }
-        return null;
-      });
-
-      const message = {
-        text: 'Resharing <https://example-site.com/article>',
-        ts: '123456789.123456',
-        channel: 'C12345',
-        user: 'U12345', // Same user
-      };
-
-      const result = await processMessageLinks(message, mockKVStore, mockLogger);
-
-      // Verify link was detected
-      expect(result.linksFound).toHaveLength(1);
-      expect(result.linksFound).toContain('https://example-site.com/article');
-
-      expect(result.response).toBeDefined();
-      expect(result.response).toContain('also being discussed');
-    });
-
-    test('should create proper thread permalinks when original message was in a thread', async () => {
-      // Set up a previously shared link in a thread
-      const previousLink = {
-        url: 'https://example-site.com/article',
-        channelId: 'C12345',
-        messageId: '111111111.111111',
-        userId: 'U54321',
-        timestamp: '2023-03-01T12:00:00.000Z',
-        thread_ts: '111111000.000000', // This message was in a thread
-      };
-
-      mockKVStore.get.mockImplementation(async (key: string) => {
-        if (key.includes('example-site.com')) {
-          return previousLink;
-        }
-        return null;
-      });
-
-      const message = {
-        text: 'Check out <https://example-site.com/article>',
-        ts: '123456789.123456',
-        channel: 'C12345',
-        user: 'U12345',
-        // Current message is not in a thread
-      };
-
-      const result = await processMessageLinks(message, mockKVStore, mockLogger);
-
+      const result = await processMessageLinks({ ...reshare, channel }, storage, mockLogger);
       expect(result.response).toBe(
-        ':camille-hi-there: That link is also being discussed in <https://slack.com/archives/C12345/p111111111111111?thread_ts=111111000.000000&cid=C12345|this message> in this channel',
+        ':camille-hi-there: That link is also being discussed in <https://slack.com/archives/C12345/p123456788111111?thread_ts=123456780.000000&cid=C12345|this message> in ' +
+          location,
       );
     });
 
-    test('should correctly identify messages in the same thread', async () => {
-      // Set up a previously shared link in a thread
-      const previousLink = {
-        url: 'https://example-site.com/article',
-        channelId: 'C12345',
-        messageId: '111111111.111111',
-        userId: 'U54321',
-        timestamp: '2023-03-01T12:00:00.000Z',
-        thread_ts: '100000000.000000', // This is the parent thread
-      };
-
-      mockKVStore.get.mockImplementation(async (key: string) => {
-        if (key.includes('example-site.com')) {
-          return previousLink;
-        }
-        return null;
-      });
-
-      const message = {
-        text: 'Check out <https://example-site.com/article> again',
-        ts: '123456789.123456',
-        channel: 'C12345',
-        user: 'U12345',
-        thread_ts: '100000000.000000', // Same thread as the previous message
-      };
-
-      const result = await processMessageLinks(message, mockKVStore, mockLogger);
-
-      // Should identify as same thread and message accordingly
-      expect(result.response).toBeDefined();
-      expect(result.response).toContain('previously shared in this thread');
-      expect(result.response).toContain('U54321'); // Mentioned original sharer
+    test('credits the original sharer in the same thread', async () => {
+      const storage = createMemoryStore();
+      const thread_ts = '123456780.000000';
+      await processMessageLinks({ ...original, thread_ts }, storage, mockLogger);
+      const result = await processMessageLinks({ ...reshare, thread_ts }, storage, mockLogger);
+      expect(result.response).toContain('previously shared in this thread by <@U54321>');
     });
 
-    test('should not notify for links on the allowlist', async () => {
-      // Set up a previously shared link from an allowlisted domain
-      const previousLink = {
-        url: 'https://apple.com/iphone',
-        channelId: 'C12345',
-        messageId: '111111111.111111',
-        userId: 'U54321',
-        timestamp: '2023-03-01T12:00:00.000Z',
-      };
-
-      mockKVStore.get.mockImplementation(async (key: string) => {
-        if (key.includes('apple.com')) {
-          return previousLink;
-        }
-        return null;
-      });
-
-      const message = {
-        text: 'Check out <https://apple.com/iphone>',
-        ts: '123456789.123456',
-        channel: 'C12345',
-        user: 'U12345',
-      };
-
-      const result = await processMessageLinks(message, mockKVStore, mockLogger);
-
-      // There should be a link found
-      expect(result.linksFound).toHaveLength(1);
-      expect(result.linksFound).toContain('https://apple.com/iphone');
-
-      // But no notification should be sent due to allowlist
+    test('stores allowlisted links without looking up or sending context', async () => {
+      const storage = createMemoryStore();
+      const list = jest.spyOn(storage, 'list');
+      const text = '<https://apple.com/iphone>';
+      await processMessageLinks({ ...original, text }, storage, mockLogger);
+      const result = await processMessageLinks({ ...reshare, text }, storage, mockLogger);
+      expect(result.linksFound).toEqual(['https://apple.com/iphone']);
       expect(result.response).toBeUndefined();
-
-      expect(mockKVStore.set).toHaveBeenCalledTimes(1);
-      expect(mockKVStore.list).not.toHaveBeenCalled();
+      expect(storage.entries).toHaveLength(2);
+      expect(list).not.toHaveBeenCalled();
     });
 
     describe('Link Extraction', () => {
@@ -782,7 +527,7 @@ describe('Link Tracking', () => {
 
         // Verify storage was called to save the link
         expect(mockKVStore.set).toHaveBeenCalledWith(
-          expect.stringMatching(/^link-entry:.*:1-share$/),
+          expect.stringMatching(/^link:[a-f0-9]{64}:.*:1-share$/),
           expect.objectContaining({
             url: 'https://www.phoronix.com/news/Apple-Touch-Bar-Display-Linux',
             channelId: 'C12345',
@@ -892,14 +637,9 @@ describe('Link Tracking', () => {
       finishWrite();
       await work;
       expect(mockLogger.error).toHaveBeenCalledTimes(1);
-      expect(mockKVStore.get).toHaveBeenCalledTimes(1);
     });
 
-    test('marks each distinct URL and removes only legacy shares owned by the deleted message', async () => {
-      mockKVStore.get.mockImplementation(async (key) => ({
-        channelId: message.channel,
-        messageId: key === 'link:example.com/b' ? '999999999.999999' : message.ts,
-      }));
+    test('writes one marker per distinct URL without reading or deleting records', async () => {
       await processMessageDeletion(
         {
           ...message,
@@ -911,13 +651,13 @@ describe('Link Tracking', () => {
 
       expect(mockKVStore.set).toHaveBeenCalledTimes(3);
       expect(mockKVStore.set).toHaveBeenCalledWith(
-        expect.stringMatching(/^link-entry:.*:0-deleted$/),
+        expect.stringMatching(/^link:[a-f0-9]{64}:.*:0-deleted$/),
         true,
         { expirationTtl: 604800 },
       );
-      expect(mockKVStore.delete).toHaveBeenCalledTimes(2);
-      expect(mockKVStore.delete).toHaveBeenCalledWith('link:example.com/a');
-      expect(mockKVStore.delete).toHaveBeenCalledWith('link:example.com/c');
+      expect(new Set(mockKVStore.set.mock.calls.map(([key]) => key)).size).toBe(3);
+      expect(mockKVStore.get).not.toHaveBeenCalled();
+      expect(mockKVStore.delete).not.toHaveBeenCalled();
     });
 
     test('ignores deleted messages without links', async () => {

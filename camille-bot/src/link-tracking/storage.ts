@@ -7,9 +7,7 @@
 import { createHash } from 'node:crypto';
 import type { KVStore } from '../shared/storage/kv-store';
 
-// Existing single-record keys remain readable during the additive schema transition.
 export const LINK_KEY_PREFIX = 'link:';
-export const LINK_ENTRY_KEY_PREFIX = 'link-entry:';
 
 // Interface for link data
 export interface LinkData {
@@ -24,16 +22,9 @@ export interface LinkData {
 const ONE_WEEK_IN_SECONDS = 7 * 24 * 60 * 60;
 const MIN_KV_EXPIRATION_SECONDS = 60;
 const LINK_ENTRY_PAGE_SIZE = 1000;
-const MAX_KV_KEY_BYTES = 512;
 
 const DELETION_SUFFIX = ':0-deleted';
 const SHARE_SUFFIX = ':1-share';
-
-// Long URLs could never have been stored under their full legacy key.
-function legacyKeyFor(normalizedUrl: string) {
-  const key = LINK_KEY_PREFIX + normalizedUrl;
-  return new TextEncoder().encode(key).length <= MAX_KV_KEY_BYTES ? key : null;
-}
 
 /**
  * Store one immutable record per Slack message. Retries reuse the same key, while
@@ -60,26 +51,6 @@ export async function storeLink(url: string, data: LinkData, storage: KVStore): 
   return true;
 }
 
-/**
- * Return the deterministic earliest share, including a legacy record when one exists.
- */
-export async function getLinkData(url: string, storage: KVStore): Promise<LinkData | null> {
-  const normalizedUrl = normalizeUrl(url);
-  const [legacyLink, immutableLink] = await Promise.all([
-    getActiveLegacyLink(normalizedUrl, storage),
-    getEarliestActiveLink(normalizedUrl, storage),
-  ]);
-
-  if (!legacyLink) {
-    return immutableLink;
-  }
-  if (!immutableLink) {
-    return legacyLink;
-  }
-
-  return compareLinks(legacyLink, immutableLink) <= 0 ? legacyLink : immutableLink;
-}
-
 export async function hasProcessedLinkShare(
   url: string,
   channelId: string,
@@ -104,43 +75,17 @@ export async function recordLinkDeletion(
   await storage.set(linkEntryKey(normalizedUrl, channelId, messageId, DELETION_SUFFIX), true, {
     expirationTtl: ONE_WEEK_IN_SECONDS,
   });
-
-  // Record the marker even if reading or removing a legacy record fails.
-  const legacyKey = legacyKeyFor(normalizedUrl);
-  if (!legacyKey) return;
-  const legacyLink = await storage.get<LinkData>(legacyKey);
-  if (legacyLink?.channelId === channelId && legacyLink.messageId === messageId) {
-    await storage.delete(legacyKey);
-  }
 }
 
-async function getActiveLegacyLink(
-  normalizedUrl: string,
-  storage: KVStore,
-): Promise<LinkData | null> {
-  const legacyKey = legacyKeyFor(normalizedUrl);
-  if (!legacyKey) return null;
-  const legacyLink = await storage.get<LinkData>(legacyKey);
-  if (!legacyLink) {
-    return null;
-  }
-
-  const deletion = await storage.get<boolean>(
-    linkEntryKey(normalizedUrl, legacyLink.channelId, legacyLink.messageId, DELETION_SUFFIX),
-  );
-  return deletion === null ? legacyLink : null;
-}
-
-async function getEarliestActiveLink(
-  normalizedUrl: string,
-  storage: KVStore,
-): Promise<LinkData | null> {
+// The key order puts the earliest message first and its deletion marker before its share.
+export async function getLinkData(url: string, storage: KVStore): Promise<LinkData | null> {
+  const prefix = linkEntryPrefix(normalizeUrl(url));
   const deletedEntries = new Set<string>();
   let cursor: string | undefined;
 
   do {
     const page = await storage.list({
-      prefix: linkEntryPrefix(normalizedUrl),
+      prefix,
       limit: LINK_ENTRY_PAGE_SIZE,
       ...(cursor ? { cursor } : {}),
     });
@@ -171,7 +116,7 @@ async function getEarliestActiveLink(
 
 function linkEntryPrefix(normalizedUrl: string): string {
   const urlHash = createHash('sha256').update(normalizedUrl).digest('hex');
-  return `${LINK_ENTRY_KEY_PREFIX}${urlHash}:`;
+  return `${LINK_KEY_PREFIX}${urlHash}:`;
 }
 
 function linkEntryKey(
@@ -191,17 +136,6 @@ function sortableMessageId(messageId: string): string {
   }
 
   return `${match[1].padStart(20, '0')}.${match[2].padEnd(20, '0')}`;
-}
-
-function compareLinks(first: LinkData, second: LinkData): number {
-  const messageOrder = sortableMessageId(first.messageId).localeCompare(
-    sortableMessageId(second.messageId),
-  );
-  if (messageOrder !== 0) {
-    return messageOrder;
-  }
-
-  return `${first.channelId}:${first.userId}`.localeCompare(`${second.channelId}:${second.userId}`);
 }
 
 /**

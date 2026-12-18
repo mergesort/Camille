@@ -12,7 +12,7 @@ export interface Features {
   karma: boolean;
   lostHours: boolean;
   linkTracking: boolean;
-  bluesky: boolean;
+  blueskyUnfurls: boolean;
 }
 
 export interface Config {

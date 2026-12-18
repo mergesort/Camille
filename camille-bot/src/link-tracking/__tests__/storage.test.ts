@@ -5,7 +5,8 @@ import {
   recordLinkDeletion,
   storeLink,
 } from '../storage';
-import type { KVStore, KVStoreOptions } from '../../shared/storage/kv-store';
+import { createMemoryStore } from '../test-store';
+import { createHash } from 'node:crypto';
 
 describe('Link Tracking Storage', () => {
   describe('normalizeUrl', () => {
@@ -162,7 +163,8 @@ describe('Link Tracking Storage', () => {
       await storeLink('https://example.com/page', second, storage);
 
       expect(storage.entries).toHaveLength(2);
-      expect(storage.entries.every(([key]) => key.startsWith('link-entry:'))).toBe(true);
+      const hash = createHash('sha256').update('example.com/page').digest('hex');
+      expect(storage.entries.every(([key]) => key.startsWith('link:' + hash + ':'))).toBe(true);
       expect(new Set(storage.entries.map(([key]) => key)).size).toBe(2);
     });
 
@@ -202,28 +204,16 @@ describe('Link Tracking Storage', () => {
       expect(storage.entries).toHaveLength(2);
     });
 
-    test('a failed legacy lookup cannot prevent a deletion marker', async () => {
-      const storage = createMemoryStore();
-      const share = linkData('111111111.111111', 'C12345');
-      const url = 'https://example.com/page';
-      await storeLink(url, share, storage);
-      jest.spyOn(storage, 'get').mockRejectedValueOnce(new Error('offline'));
-      await expect(
-        recordLinkDeletion(url, share.channelId, share.messageId, storage),
-      ).rejects.toThrow('offline');
-      await expect(getLinkData(url, storage)).resolves.toBeNull();
-    });
-
-    test('uses only hashed keys for links too long for legacy KV keys', async () => {
+    test('long URLs fit in KV and stay isolated from other links', async () => {
       const storage = createMemoryStore();
       const url = 'https://example.com/' + 'a'.repeat(510);
-      const share = linkData('111111111.111111', 'C12345');
-      const get = jest.spyOn(storage, 'get');
+      const share = { ...linkData('111111111.111111', 'C12345'), url };
       await storeLink(url, share, storage);
+      await expect(getLinkData(url + 'b', storage)).resolves.toBeNull();
       await expect(getLinkData(url, storage)).resolves.toEqual(share);
       await recordLinkDeletion(url, share.channelId, share.messageId, storage);
       await expect(getLinkData(url, storage)).resolves.toBeNull();
-      expect(get).not.toHaveBeenCalledWith(expect.stringMatching(/^link:/));
+      for (const [key] of storage.entries) expect(key.length).toBeLessThanOrEqual(512);
     });
 
     test('skips expired shares still present in a listing', async () => {
@@ -239,27 +229,22 @@ describe('Link Tracking Storage', () => {
       await expect(getLinkData(url, storage)).resolves.toEqual(second);
     });
 
-    test('keeps an earlier legacy record as the canonical share', async () => {
-      const legacy = linkData('111111111.111111', 'C12345');
+    test('starts fresh without reading or changing URL-keyed records', async () => {
       const storage = createMemoryStore();
-      await storage.set('link:example.com/page', legacy);
-      await storeLink('https://example.com/page', linkData('111111112.222222', 'C67890'), storage);
+      const oldKey = 'link:example.com/page';
+      const old = linkData('111111111.111111', 'C12345');
+      const current = linkData('111111112.222222', 'C67890');
+      await storage.set(oldKey, old);
+      const get = jest.spyOn(storage, 'get');
+      const list = jest.spyOn(storage, 'list');
 
-      await expect(getLinkData('https://example.com/page', storage)).resolves.toEqual(legacy);
-    });
-
-    test('hides a deleted legacy record even if physical cleanup fails', async () => {
-      const legacy = linkData('111111111.111111', 'C12345');
-      const storage = createMemoryStore();
-      await storage.set('link:example.com/page', legacy);
-      storage.delete = async () => {
-        throw new Error('delete failed');
-      };
-
-      await expect(
-        recordLinkDeletion('https://example.com/page', legacy.channelId, legacy.messageId, storage),
-      ).rejects.toThrow('delete failed');
-      await expect(getLinkData('https://example.com/page', storage)).resolves.toBeNull();
+      await expect(getLinkData(old.url, storage)).resolves.toBeNull();
+      await storeLink(current.url, current, storage);
+      await recordLinkDeletion(old.url, old.channelId, old.messageId, storage);
+      await expect(getLinkData(current.url, storage)).resolves.toEqual(current);
+      expect(get).not.toHaveBeenCalledWith(oldKey);
+      for (const [{ prefix }] of list.mock.calls) expect(prefix).toMatch(/^link:[a-f0-9]{64}:$/);
+      await expect(storage.get(oldKey)).resolves.toEqual(old);
     });
 
     test('promotes the next share when the earliest message is deleted', async () => {
@@ -318,23 +303,16 @@ describe('Link Tracking Storage', () => {
       expect(storage.entries).toHaveLength(0);
     });
 
-    test('continues past a page of deleted shares', async () => {
+    test('honors a deletion when the share appears on the next page', async () => {
       const storage = createMemoryStore();
-      const deletedShares = Array.from({ length: 500 }, (_, index) =>
-        linkData(`${String(111110000 + index)}.000001`, `C${index}`),
-      );
-
-      await Promise.all(
-        deletedShares.flatMap((share) => [
-          recordLinkDeletion('https://example.com/page', share.channelId, share.messageId, storage),
-          storeLink('https://example.com/page', share, storage),
-        ]),
-      );
-
-      const activeShare = linkData('111111113.999999', 'CACTIVE');
-      await storeLink('https://example.com/page', activeShare, storage);
-
-      await expect(getLinkData('https://example.com/page', storage)).resolves.toEqual(activeShare);
+      const list = storage.list;
+      storage.list = (options) => list({ ...options, limit: 1 });
+      const removed = linkData('111111111.111111', 'C12345');
+      const active = linkData('111111112.222222', 'C67890');
+      await storeLink(removed.url, removed, storage);
+      await recordLinkDeletion(removed.url, removed.channelId, removed.messageId, storage);
+      await storeLink(active.url, active, storage);
+      await expect(getLinkData(active.url, storage)).resolves.toEqual(active);
     });
   });
 });
@@ -346,57 +324,5 @@ function linkData(messageId: string, channelId: string) {
     messageId,
     userId: `U${channelId}`,
     timestamp: new Date(Number(messageId.split('.')[0]) * 1000).toISOString(),
-  };
-}
-
-function createMemoryStore(synchronizeFirstTwoWrites = false): KVStore & {
-  entries: Array<[string, unknown, KVStoreOptions | undefined]>;
-} {
-  const values = new Map<string, unknown>();
-  const entries: Array<[string, unknown, KVStoreOptions | undefined]> = [];
-  const expires = new Map<string, number>();
-  function expired(key: string) {
-    return (expires.get(key) ?? Infinity) <= Date.now() / 1000;
-  }
-  let waitingWrites = 0;
-  let releaseWrites: (() => void) | undefined;
-  const writeBarrier = new Promise<void>((resolve) => {
-    releaseWrites = resolve;
-  });
-
-  return {
-    entries,
-    async get<T>(key: string): Promise<T | null> {
-      if (expired(key)) return null;
-      return (values.get(key) as T | undefined) ?? null;
-    },
-    async list({ prefix, limit, cursor }) {
-      const keys = [...values.keys()]
-        .filter((key) => key.startsWith(prefix) && !expired(key))
-        .sort();
-      const start = cursor ? Number(cursor) : 0;
-      const end = limit === undefined ? keys.length : start + limit;
-      return {
-        keys: keys.slice(start, end),
-        listComplete: end >= keys.length,
-        ...(end < keys.length ? { cursor: String(end) } : {}),
-      };
-    },
-    async set(key, value, options): Promise<void> {
-      if (synchronizeFirstTwoWrites && key.endsWith(':1-share')) {
-        waitingWrites += 1;
-        if (waitingWrites === 2) {
-          releaseWrites?.();
-        }
-        await writeBarrier;
-      }
-      if (options?.expirationTtl) expires.set(key, Date.now() / 1000 + options.expirationTtl);
-      if (options?.expiration) expires.set(key, options.expiration);
-      values.set(key, value);
-      entries.push([key, value, options]);
-    },
-    async delete(key): Promise<void> {
-      values.delete(key);
-    },
   };
 }

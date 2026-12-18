@@ -8,5 +8,5 @@ export const allFeatures: Features = {
   karma: true,
   lostHours: true,
   linkTracking: true,
-  bluesky: true,
+  blueskyUnfurls: true,
 };

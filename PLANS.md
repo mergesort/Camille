@@ -31,7 +31,7 @@ The local setup guide points to `camille-bot/.dev.vars`. An isolated Git check c
 - [x] Verify Slack signatures before parsing, enforce workspace ownership and acknowledge independently of pending work.
 - [x] Centralize Slack calls, gate features and help together, and isolate independent failures.
 - [x] Distinguish rejected, uncertain and partially completed lost-hours writes.
-- [x] Read real leaderboard scores and keep immutable link records compatible with old shares.
+- [x] Read real leaderboard scores and start link history fresh with immutable message-specific records.
 - [x] Assess concurrency. Separate keys keep concurrent link shares distinct. KV score and leaderboard writes still race, and two Slack topic writers can read the same starting total. Evaluate per-user and per-channel coordination in phase 6. Whole-event deduplication would suppress recovery of unrelated work.
 
 A frozen offline install and local Worker smoke test covered signed callbacks and challenges, changed bytes, missing headers, wrong workspace, malformed JSON and removed debug routes. The local gate passed 237 Jest tests, type checks, lint, formatting, generated binding checks, simulated releases and a dry run. No live Slack or production operation ran.
@@ -45,3 +45,5 @@ Simplified link processing and separated reply formatting from storage. A regres
 Restored verbose Slack delivery and link diagnostics. A signed local Worker deletion produced six correlated entries with a successful KV marker and no private URL marker. The local check passed all 249 tests. Cloudflare sampling stays at 10%. No live Slack or production operations ran.
 
 Signed Slack fixtures reproduced unsafe retry advice after a topic write returned `internal_error` or `fatal_error`. Camille now asks the user to check the topic in both cases and when the error code is missing. The tests verify the threaded warning and that no second write follows. The full local check passed 252 tests with mocked Slack and a Worker dry run.
+
+Link history starts fresh at deployment. Only message-specific keys under `link:<url-hash>:` participate. Old URL keys expire naturally. Renamed the enabled Bluesky switch to `blueskyUnfurls` and regenerated the bindings. All 250 tests and the local check passed. A disposable copy caught a broad listing prefix, a dropped deletion marker across pages and a bypassed preview switch. The restored focused tests passed with mocked Slack.

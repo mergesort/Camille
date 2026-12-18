@@ -154,7 +154,7 @@ async function dispatch(
   if (type === 'link_shared') {
     const links = event['links'];
     const messageTs = event['message_ts'];
-    if (!features.bluesky || !Array.isArray(links) || typeof messageTs !== 'string') return;
+    if (!features.blueskyUnfurls || !Array.isArray(links) || typeof messageTs !== 'string') return;
     const unfurls: Record<string, ReturnType<typeof formatUnfurl>> = {};
     await Promise.all(
       links.map(async (link: unknown) => {

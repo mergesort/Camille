@@ -1,3 +1,5 @@
+import { createMemoryStore } from '../../../link-tracking/test-store';
+import { hasProcessedLinkShare, storeLink } from '../../../link-tracking/storage';
 import { allFeatures } from '../../config/test-features';
 import * as crypto from 'node:crypto';
 import type { Config } from '../../config/config';
@@ -280,16 +282,25 @@ describe('signed feature dispatch', () => {
   });
 
   test('deletes the original share even when the deletion has a different timestamp', async () => {
-    options.storage.get.mockResolvedValueOnce({
-      channelId: message.channel,
-      messageId: message.ts,
-    });
-    await postMessage({
+    const linkStorage = createMemoryStore();
+    const deletionTs = '1712345679.000000';
+    const request = signedEvent({
+      type: 'message',
+      channel: message.channel,
       subtype: 'message_deleted',
-      ts: '1712345679.000000',
+      ts: deletionTs,
       previous_message: message,
     });
-    expect(options.storage.delete).toHaveBeenCalledWith('link:x.com/user/status/1?a=abc');
+    await handleSlackEvent(request, { ...options, storage: linkStorage });
+    const url = 'https://x.com/user/status/1?a=abc';
+    await expect(
+      hasProcessedLinkShare(url, message.channel, message.ts, linkStorage),
+    ).resolves.toBe(true);
+    await expect(
+      hasProcessedLinkShare(url, message.channel, deletionTs, linkStorage),
+    ).resolves.toBe(false);
+    expect(linkStorage.entries).toHaveLength(1);
+    expect(linkStorage.entries[0]?.[0]).toMatch(/:0-deleted$/);
   });
 
   test('acknowledges Slack while the reply is pending and keeps it alive with waitUntil', async () => {
@@ -349,18 +360,20 @@ describe('signed feature dispatch', () => {
     const log = jest.spyOn(console, 'log').mockImplementation(() => {});
     const eventLogger = new CloudflareLogger('test');
     const share = { ...message, text: '<https://example.com/private-path>' };
-    const linkStorage = {
-      ...options.storage,
-      get: jest.fn().mockImplementation(async (key: string) =>
-        key.startsWith('link:')
-          ? {
-              channelId: message.channel,
-              messageId: '1712345610.000001',
-              thread_ts: '1712345600.000001',
-            }
-          : null,
-      ),
-    };
+    const linkStorage = createMemoryStore();
+    const url = 'https://example.com/private-path';
+    await storeLink(
+      url,
+      {
+        url,
+        channelId: message.channel,
+        messageId: '1712345610.000001',
+        thread_ts: '1712345600.000001',
+        userId: 'U999',
+        timestamp: '2024-04-05T19:33:30Z',
+      },
+      linkStorage,
+    );
     for (const [event_id, event] of [
       ['EvShare', share],
       [
@@ -384,7 +397,7 @@ describe('signed feature dispatch', () => {
       await handleSlackEvent(request, { ...options, logger: eventLogger, storage: linkStorage });
     }
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(options.storage.set).toHaveBeenCalledTimes(2);
+    expect(linkStorage.entries).toHaveLength(3);
     const lines = log.mock.calls.map(([line]) => JSON.parse(line));
     expect(lines).toContainEqual(
       expect.objectContaining({ eventId: 'EvShare', threaded: true, linkIndex: 0 }),
@@ -431,7 +444,7 @@ describe('signed feature dispatch', () => {
     await dispatchMessage();
     expect(options.logger.error).toHaveBeenCalledWith('Karma failed', expect.any(Error));
     expect(options.storage.set).toHaveBeenCalledWith(
-      expect.stringMatching(/^link-entry:/),
+      expect.stringMatching(/^link:[a-f0-9]{64}:/),
       expect.anything(),
       expect.anything(),
     );
@@ -443,7 +456,7 @@ describe('signed feature dispatch', () => {
       .mockRejectedValueOnce(new Error('offline'));
     await dispatchMessage({ text: 'hello <@U12345678> ' + message.text }, { cleanLinks: false });
     expect(options.storage.set).toHaveBeenCalledWith(
-      expect.stringMatching(/^link-entry:/),
+      expect.stringMatching(/^link:[a-f0-9]{64}:/),
       expect.objectContaining({ messageId: message.ts }),
       expect.anything(),
     );
@@ -540,7 +553,7 @@ describe('signed feature dispatch', () => {
     expect(reply.text).toContain('promote inclusivity');
     expect(reply.text).not.toContain('x.com/');
     expect(options.storage.set).toHaveBeenCalledWith(
-      expect.stringMatching(/^link-entry:/),
+      expect.stringMatching(/^link:[a-f0-9]{64}:/),
       expect.objectContaining({ url: 'https://x.com/user/status/1?a=abc' }),
       expect.anything(),
     );
@@ -571,7 +584,7 @@ describe('signed feature dispatch', () => {
     ['lostHours', { text: '<#C12345678|lost-hours> += 5' }],
     ['linkTracking', { subtype: 'message_deleted', text: undefined, previous_message: message }],
     [
-      'bluesky',
+      'blueskyUnfurls',
       {
         type: 'link_shared',
         message_ts: message.ts,
@@ -600,7 +613,7 @@ describe('signed feature dispatch', () => {
       unfurl_media: false,
     });
     expect(options.storage.set).toHaveBeenCalledWith(
-      expect.stringMatching(/^link-entry:/),
+      expect.stringMatching(/^link:[a-f0-9]{64}:/),
       expect.objectContaining({ url: 'https://x.com/user/status/1?a=abc' }),
       expect.anything(),
     );
@@ -618,7 +631,7 @@ describe('signed feature dispatch', () => {
       expect.objectContaining({ message: expect.stringContaining(reason) }),
     );
     expect(options.storage.set).toHaveBeenCalledWith(
-      expect.stringMatching(/^link-entry:/),
+      expect.stringMatching(/^link:[a-f0-9]{64}:/),
       expect.objectContaining({ url: 'https://x.com/user/status/1?a=abc' }),
       expect.anything(),
     );
@@ -635,7 +648,7 @@ describe('signed feature dispatch', () => {
     await dispatchMessage({ text: `<@U34567890> ++ ${message.text}` });
 
     expect(options.storage.set).toHaveBeenCalledWith(
-      expect.stringMatching(/^link-entry:/),
+      expect.stringMatching(/^link:[a-f0-9]{64}:/),
       expect.objectContaining({ url: 'https://x.com/user/status/1?a=abc' }),
       expect.anything(),
     );
