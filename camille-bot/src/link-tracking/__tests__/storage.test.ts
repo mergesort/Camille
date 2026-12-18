@@ -5,7 +5,7 @@ import {
   recordLinkDeletion,
   storeLink,
 } from '../storage';
-import type { KVStore } from '../../shared/storage/kv-store';
+import type { KVStore, KVStoreOptions } from '../../shared/storage/kv-store';
 
 describe('Link Tracking Storage', () => {
   describe('normalizeUrl', () => {
@@ -146,29 +146,38 @@ describe('Link Tracking Storage', () => {
   });
 
   describe('storeLink', () => {
-    test('stores each message under a separate expiring key', async () => {
+    const now = 111_111_120_000;
+    const week = 7 * 24 * 60 * 60 * 1000;
+    beforeEach(() => {
+      jest.spyOn(Date, 'now').mockReturnValue(now);
+    });
+    afterEach(() => jest.restoreAllMocks());
+
+    test('stores each message under a separate key', async () => {
       const storage = createMemoryStore();
       const first = linkData('111111111.111111', 'C12345');
-      const second = linkData('222222222.222222', 'C67890');
+      const second = linkData('111111112.222222', 'C67890');
 
       await storeLink('https://www.example.com/page', first, storage);
       await storeLink('https://example.com/page', second, storage);
 
       expect(storage.entries).toHaveLength(2);
       expect(storage.entries.every(([key]) => key.startsWith('link-entry:'))).toBe(true);
-      expect(storage.entries.every(([, , options]) => options?.expirationTtl === 604800)).toBe(
-        true,
-      );
+      expect(new Set(storage.entries.map(([key]) => key)).size).toBe(2);
     });
 
-    test('reuses the same key when Slack retries the same message', async () => {
+    test('reuses the same key and expiration when Slack retries a message', async () => {
       const storage = createMemoryStore();
       const share = linkData('111111111.111111', 'C12345');
 
-      await storeLink('https://example.com/page', share, storage);
-      await storeLink('https://example.com/page', share, storage);
+      await storeLink(share.url, share, storage);
+      jest.mocked(Date.now).mockReturnValue(now + 60_000);
+      await storeLink(share.url, share, storage);
 
       expect(new Set(storage.entries.map(([key]) => key)).size).toBe(1);
+      expect(storage.entries.map(([, , options]) => options?.expiration)).toEqual([
+        111_715_911, 111_715_911,
+      ]);
       await expect(
         hasProcessedLinkShare(
           'https://example.com/page',
@@ -182,7 +191,7 @@ describe('Link Tracking Storage', () => {
     test('selects the earliest share after simultaneous writers complete', async () => {
       const storage = createMemoryStore(true);
       const earlier = linkData('111111111.111111', 'C12345');
-      const later = linkData('222222222.222222', 'C67890');
+      const later = linkData('111111112.222222', 'C67890');
 
       await Promise.all([
         storeLink('https://example.com/page', later, storage),
@@ -221,7 +230,7 @@ describe('Link Tracking Storage', () => {
       const storage = createMemoryStore();
       const url = 'https://example.com/page';
       const first = linkData('111111111.111111', 'C12345');
-      const second = linkData('222222222.222222', 'C12345');
+      const second = linkData('111111112.222222', 'C12345');
       await storeLink(url, first, storage);
       await storeLink(url, second, storage);
       const get = storage.get;
@@ -234,7 +243,7 @@ describe('Link Tracking Storage', () => {
       const legacy = linkData('111111111.111111', 'C12345');
       const storage = createMemoryStore();
       await storage.set('link:example.com/page', legacy);
-      await storeLink('https://example.com/page', linkData('222222222.222222', 'C67890'), storage);
+      await storeLink('https://example.com/page', linkData('111111112.222222', 'C67890'), storage);
 
       await expect(getLinkData('https://example.com/page', storage)).resolves.toEqual(legacy);
     });
@@ -256,7 +265,7 @@ describe('Link Tracking Storage', () => {
     test('promotes the next share when the earliest message is deleted', async () => {
       const storage = createMemoryStore();
       const earlier = linkData('111111111.111111', 'C12345');
-      const later = linkData('222222222.222222', 'C67890');
+      const later = linkData('111111112.222222', 'C67890');
       await storeLink('https://example.com/page', earlier, storage);
       await storeLink('https://example.com/page', later, storage);
 
@@ -277,39 +286,42 @@ describe('Link Tracking Storage', () => {
       await recordLinkDeletion(
         'https://example.com/page',
         share.channelId,
-        '999999999.999999',
+        '111111113.999999',
         storage,
       );
       await expect(getLinkData('https://example.com/page', storage)).resolves.toEqual(share);
     });
 
-    test('keeps a deletion effective when the share write arrives afterward', async () => {
+    test('a late write cannot outlive the deletion marker', async () => {
       const storage = createMemoryStore();
       const share = linkData('111111111.111111', 'C12345');
+      await recordLinkDeletion(share.url, share.channelId, share.messageId, storage);
 
-      await recordLinkDeletion(
-        'https://example.com/page',
-        share.channelId,
-        share.messageId,
-        storage,
-      );
-      await storeLink('https://example.com/page', share, storage);
+      jest.mocked(Date.now).mockReturnValue(now + 60_000);
+      await storeLink(share.url, share, storage);
+      await expect(getLinkData(share.url, storage)).resolves.toBeNull();
+      expect(storage.entries).toHaveLength(2);
 
-      await expect(getLinkData('https://example.com/page', storage)).resolves.toBeNull();
+      // Once the marker expires, neither record should remain in KV.
+      jest.mocked(Date.now).mockReturnValue(now + week + 1000);
+      await expect(getLinkData(share.url, storage)).resolves.toBeNull();
       await expect(
-        hasProcessedLinkShare(
-          'https://example.com/page',
-          share.channelId,
-          share.messageId,
-          storage,
-        ),
-      ).resolves.toBe(true);
+        hasProcessedLinkShare(share.url, share.channelId, share.messageId, storage),
+      ).resolves.toBe(false);
+    });
+
+    test('skips retries with a minute or less left in the retention window', async () => {
+      const storage = createMemoryStore();
+      const share = linkData('111111111.111111', 'C12345');
+      jest.mocked(Date.now).mockReturnValue(Date.parse(share.timestamp) + week - 60_000);
+      await storeLink(share.url, share, storage);
+      expect(storage.entries).toHaveLength(0);
     });
 
     test('continues past a page of deleted shares', async () => {
       const storage = createMemoryStore();
       const deletedShares = Array.from({ length: 500 }, (_, index) =>
-        linkData(`${String(100000000 + index)}.000001`, `C${index}`),
+        linkData(`${String(111110000 + index)}.000001`, `C${index}`),
       );
 
       await Promise.all(
@@ -319,7 +331,7 @@ describe('Link Tracking Storage', () => {
         ]),
       );
 
-      const activeShare = linkData('999999999.999999', 'CACTIVE');
+      const activeShare = linkData('111111113.999999', 'CACTIVE');
       await storeLink('https://example.com/page', activeShare, storage);
 
       await expect(getLinkData('https://example.com/page', storage)).resolves.toEqual(activeShare);
@@ -338,10 +350,14 @@ function linkData(messageId: string, channelId: string) {
 }
 
 function createMemoryStore(synchronizeFirstTwoWrites = false): KVStore & {
-  entries: Array<[string, unknown, { expirationTtl?: number } | undefined]>;
+  entries: Array<[string, unknown, KVStoreOptions | undefined]>;
 } {
   const values = new Map<string, unknown>();
-  const entries: Array<[string, unknown, { expirationTtl?: number } | undefined]> = [];
+  const entries: Array<[string, unknown, KVStoreOptions | undefined]> = [];
+  const expires = new Map<string, number>();
+  function expired(key: string) {
+    return (expires.get(key) ?? Infinity) <= Date.now() / 1000;
+  }
   let waitingWrites = 0;
   let releaseWrites: (() => void) | undefined;
   const writeBarrier = new Promise<void>((resolve) => {
@@ -351,10 +367,13 @@ function createMemoryStore(synchronizeFirstTwoWrites = false): KVStore & {
   return {
     entries,
     async get<T>(key: string): Promise<T | null> {
+      if (expired(key)) return null;
       return (values.get(key) as T | undefined) ?? null;
     },
     async list({ prefix, limit, cursor }) {
-      const keys = [...values.keys()].filter((key) => key.startsWith(prefix)).sort();
+      const keys = [...values.keys()]
+        .filter((key) => key.startsWith(prefix) && !expired(key))
+        .sort();
       const start = cursor ? Number(cursor) : 0;
       const end = limit === undefined ? keys.length : start + limit;
       return {
@@ -371,6 +390,8 @@ function createMemoryStore(synchronizeFirstTwoWrites = false): KVStore & {
         }
         await writeBarrier;
       }
+      if (options?.expirationTtl) expires.set(key, Date.now() / 1000 + options.expirationTtl);
+      if (options?.expiration) expires.set(key, options.expiration);
       values.set(key, value);
       entries.push([key, value, options]);
     },

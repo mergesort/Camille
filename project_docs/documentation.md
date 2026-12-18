@@ -130,7 +130,7 @@ Camille verifies the signature over the original bytes before parsing JSON. A mi
 
 Camille acknowledges callbacks while the Worker finishes processing them with `waitUntil`. A failed Slack notification doesn’t cancel unrelated writes. Cloudflare logs include event IDs and recognized retry information. The old diagnostic routes are gone.
 
-Each share and deletion gets a message-specific `link-entry:` key with a one-week TTL. Camille also reads older `link:` records until they expire. When Slack marks a retry, Camille can finish recording the link without posting another context reply. KV is eventually consistent, so another Worker may briefly see an older result.
+Shares and deletions have separate message-specific `link-entry:` keys. A share expires one week after the Slack message was posted, even if a retry writes it later. Deletion markers last a week from deletion. Camille also reads older `link:` records until they expire. When Slack marks a retry, Camille can finish recording the link without posting another context reply. KV is eventually consistent, so another Worker may briefly see an older result.
 
 The karma leaderboard uses stored scores. An empty leaderboard and a storage failure produce different replies. Karma totals and lost-hours updates still use read-modify-write operations. Concurrent increments can overwrite one another and repeated events can count twice.
 

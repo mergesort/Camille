@@ -2,15 +2,6 @@ import { processMessageLinks, processMessageDeletion } from '../links';
 import type { KVStore } from '../../shared/storage/kv-store';
 import type { Logger } from '../../shared/logging/logger';
 
-// Mock ALLOWLISTED_HOSTS to be empty for testing
-jest.mock('../links', () => {
-  const original = jest.requireActual('../links');
-  return {
-    ...original,
-    ALLOWLISTED_HOSTS: [],
-  };
-});
-
 // Mock KV Store
 const mockKVStore: jest.Mocked<KVStore> = {
   get: jest.fn(),
@@ -30,10 +21,54 @@ const mockLogger: jest.Mocked<Logger> = {
 describe('Link Tracking', () => {
   beforeEach(() => {
     jest.resetAllMocks();
+    jest.spyOn(Date, 'now').mockReturnValue(123456790000);
     mockKVStore.list.mockResolvedValue({ keys: [], listComplete: true });
   });
 
+  afterEach(() => jest.restoreAllMocks());
+
   describe('processMessageLinks', () => {
+    test.each([
+      { deleted: true, writes: 0 },
+      { deleted: false, writes: 1 },
+    ])(
+      'a failed history listing still respects the message marker (deleted=$deleted)',
+      async ({ deleted, writes }) => {
+        const message = {
+          text: '<https://example.com/docs>',
+          ts: '123456789.123456',
+          channel: 'C12345',
+          user: 'U12345',
+        };
+        mockKVStore.list.mockRejectedValue(new Error('history unavailable'));
+        mockKVStore.get.mockImplementation(async (key) =>
+          deleted && key.endsWith(':0-deleted') ? true : null,
+        );
+        const result = await processMessageLinks(message, mockKVStore, mockLogger);
+        expect(result.response).toBeUndefined();
+        expect(mockKVStore.set).toHaveBeenCalledTimes(writes);
+      },
+    );
+
+    test('skips the share when its deletion status is unavailable', async () => {
+      mockKVStore.get.mockImplementation(async (key) => {
+        if (key.endsWith(':0-deleted')) throw new Error('marker unavailable');
+        return null;
+      });
+      const result = await processMessageLinks(
+        {
+          text: '<https://example.com/docs>',
+          ts: '123456789.123456',
+          channel: 'C12345',
+          user: 'U12345',
+        },
+        mockKVStore,
+        mockLogger,
+      );
+      expect(result.response).toBeUndefined();
+      expect(mockKVStore.set).not.toHaveBeenCalled();
+    });
+
     test('should detect links in messages', async () => {
       // No previous links
       mockKVStore.get.mockResolvedValue(null);
@@ -432,13 +467,8 @@ describe('Link Tracking', () => {
       // But no notification should be sent due to allowlist
       expect(result.response).toBeUndefined();
 
-      // Verify debug log was called for allowlisted host
-      expect(mockLogger.debug).toHaveBeenCalledWith(
-        'Skipping allowlisted host',
-        expect.objectContaining({
-          traceId: expect.any(String),
-        }),
-      );
+      expect(mockKVStore.set).toHaveBeenCalledTimes(1);
+      expect(mockKVStore.list).not.toHaveBeenCalled();
     });
 
     describe('Link Extraction', () => {
@@ -768,7 +798,7 @@ describe('Link Tracking', () => {
             userId: 'U12345',
           }),
           expect.objectContaining({
-            expirationTtl: expect.any(Number),
+            expiration: expect.any(Number),
           }),
         );
       });

@@ -5,7 +5,7 @@
  */
 
 import { createHash } from 'node:crypto';
-import type { KVStore, KVStoreOptions } from '../shared/storage/kv-store';
+import type { KVStore } from '../shared/storage/kv-store';
 
 // Existing single-record keys remain readable during the additive schema transition.
 export const LINK_KEY_PREFIX = 'link:';
@@ -21,8 +21,8 @@ export interface LinkData {
   thread_ts?: string | undefined; // Parent thread timestamp if message is in a thread
 }
 
-// One week in seconds (for TTL)
 const ONE_WEEK_IN_SECONDS = 7 * 24 * 60 * 60;
+const MIN_KV_EXPIRATION_SECONDS = 60;
 const LINK_ENTRY_PAGE_SIZE = 1000;
 const MAX_KV_KEY_BYTES = 512;
 
@@ -40,15 +40,22 @@ function legacyKeyFor(normalizedUrl: string) {
  * simultaneous shares use different keys and cannot overwrite one another.
  */
 export async function storeLink(url: string, data: LinkData, storage: KVStore): Promise<void> {
-  const normalizedUrl = normalizeUrl(url);
-  const options: KVStoreOptions = {
-    expirationTtl: ONE_WEEK_IN_SECONDS,
-  };
+  // A late write must expire before the marker recorded when the message was deleted.
+  const postedAt = Math.floor(Number(data.messageId));
+  const now = Math.floor(Date.now() / 1000);
+  const expiration = postedAt + ONE_WEEK_IN_SECONDS;
+  if (
+    !Number.isFinite(postedAt) ||
+    postedAt > now ||
+    expiration <= now + MIN_KV_EXPIRATION_SECONDS
+  ) {
+    return;
+  }
 
   await storage.set(
-    linkEntryKey(normalizedUrl, data.channelId, data.messageId, SHARE_SUFFIX),
+    linkEntryKey(normalizeUrl(url), data.channelId, data.messageId, SHARE_SUFFIX),
     data,
-    options,
+    { expiration },
   );
 }
 

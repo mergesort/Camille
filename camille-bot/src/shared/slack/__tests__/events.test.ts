@@ -258,6 +258,7 @@ describe('signed feature dispatch', () => {
   const fetchMock = jest.fn();
   beforeEach(() => {
     jest.clearAllMocks();
+    jest.spyOn(Date, 'now').mockReturnValue(1712345679000);
     jest.spyOn(global, 'fetch').mockImplementation(fetchMock);
     fetchMock.mockImplementation(async () => Response.json({ ok: true }));
   });

@@ -103,50 +103,41 @@ async function processMessageLinksOnce(
   // Process each normalized URL once so one message never writes the same KV key concurrently.
   const uniqueLinks = new Map(links.map((url) => [normalizeUrl(url), url]));
 
-  // Prepare promises for all link lookups to run in parallel
-  const linkLookupPromises = [...uniqueLinks].map(async ([normalizedUrl, url]) => {
-    logger.debug('Processing link', { traceId });
+  const lookups = [...uniqueLinks].map(async ([normalizedUrl, url]) => {
+    const needsContext =
+      !options.suppressContextResponse &&
+      !ALLOWLISTED_HOSTS.some((host) => normalizedUrl.startsWith(host));
 
-    // Check from storage with error handling
-    try {
-      const [existingLink, currentShareStored] = await Promise.all([
-        getLinkData(normalizedUrl, storage),
-        hasProcessedLinkShare(normalizedUrl, message.channel, message.ts, storage),
-      ]);
-      return { url, normalizedUrl, existingLink, currentShareStored };
-    } catch (error) {
+    // History is optional. Without the message's own state we can't safely write or reply.
+    const [processed, history] = await Promise.allSettled([
+      hasProcessedLinkShare(normalizedUrl, message.channel, message.ts, storage),
+      needsContext ? getLinkData(normalizedUrl, storage) : null,
+    ]);
+    if (processed.status === 'rejected') {
       logger.error(
-        'Failed to lookup existing link',
-        error instanceof Error ? error : new Error(String(error)),
-        {
-          traceId,
-        },
+        'Failed to check link share',
+        processed.reason instanceof Error ? processed.reason : undefined,
+        { traceId },
       );
-      // Return as if no existing link was found
-      return { url, normalizedUrl, existingLink: null, currentShareStored: false };
+      return null;
     }
+    if (processed.value) return null;
+    if (history.status === 'rejected') {
+      logger.error(
+        'Failed to read link history',
+        history.reason instanceof Error ? history.reason : undefined,
+        { traceId },
+      );
+    }
+    return {
+      url,
+      normalizedUrl,
+      existingLink: history.status === 'fulfilled' ? history.value : null,
+    };
   });
 
-  // Wait for all link lookups to complete
-  const linkResults = await Promise.all(linkLookupPromises);
-
-  // Process the results
-  for (const { normalizedUrl, existingLink, currentShareStored } of linkResults) {
-    // Skip if this link is on the allowlist
-    const isAllowlisted = ALLOWLISTED_HOSTS.some((host) => normalizedUrl.startsWith(host));
-    if (isAllowlisted) {
-      logger.debug('Skipping allowlisted host', { traceId });
-      continue;
-    }
-
-    if (currentShareStored) {
-      logger.debug('Skipping context for link already stored by this message', {
-        traceId,
-        messageTs: message.ts,
-      });
-      continue;
-    }
-
+  const newShares = (await Promise.all(lookups)).filter((share) => share !== null);
+  for (const { existingLink } of newShares) {
     if (existingLink) {
       const isSameMessageLink =
         existingLink.channelId === message.channel && existingLink.messageId === message.ts;
@@ -232,11 +223,7 @@ async function processMessageLinksOnce(
     }
   }
 
-  // Keep an immutable record for each message. A retry or prior deletion reuses its entry identity.
-  const linksNeedingStore = linkResults.filter((result) => !result.currentShareStored);
-
-  // Prepare promises for storing new links in parallel
-  const storeLinkPromises = linksNeedingStore.map(({ url, normalizedUrl }) => {
+  const storeLinkPromises = newShares.map(({ url, normalizedUrl }) => {
     const linkData = {
       url,
       channelId: message.channel,
@@ -263,10 +250,7 @@ async function processMessageLinksOnce(
   await Promise.all(storeLinkPromises);
 
   // Prepare response if any context was found
-  const response =
-    !options.suppressContextResponse && contextResponses.size > 0
-      ? Array.from(contextResponses).join('\n')
-      : undefined;
+  const response = contextResponses.size > 0 ? Array.from(contextResponses).join('\n') : undefined;
 
   logger.debug('Link processing complete', {
     traceId,

@@ -26,11 +26,13 @@ describe('CloudflareKVStore', () => {
     expect(result).toEqual(mockData);
   });
 
-  test('set should stringify and store data', async () => {
+  test('set preserves the expiration when writing JSON', async () => {
     const testData = { test: 'value' };
-    await kvStore.set('testKey', testData);
+    await kvStore.set('testKey', testData, { expiration: 1_800_000_000 });
 
-    expect(mockKV.put).toHaveBeenCalledWith('testKey', JSON.stringify(testData), undefined);
+    expect(mockKV.put).toHaveBeenCalledWith('testKey', JSON.stringify(testData), {
+      expiration: 1_800_000_000,
+    });
   });
 
   test('list should return matching key names', async () => {

@@ -24,6 +24,7 @@ export interface KVListResult {
 }
 
 export interface KVStoreOptions {
+  expiration?: number; // Unix seconds
   expirationTtl?: number; // in seconds
 }
 
