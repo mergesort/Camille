@@ -449,6 +449,36 @@ describe('signed feature dispatch', () => {
     );
   });
 
+  test.each(['internal_error', 'fatal_error', undefined])(
+    'asks the user to check the topic after an ambiguous write (Slack error %s)',
+    async (error) => {
+      let topic = 'Cumulatively, 20 hours lost';
+      fetchMock.mockImplementation(async (url: string, request: RequestInit) => {
+        if (url.includes('conversations.info')) {
+          return Response.json({ ok: true, channel: { topic: { value: topic } } });
+        }
+        if (url.endsWith('conversations.setTopic')) {
+          topic = JSON.parse(String(request.body)).topic;
+          return Response.json({ ok: false, error });
+        }
+        return Response.json({ ok: true });
+      });
+
+      await dispatchMessage({ text: '<#C12345678|lost-hours> += 5' });
+
+      expect(topic).toBe('Cumulatively, 25 hours lost');
+      expect(fetchMock.mock.calls.map(([url]) => new URL(url).pathname)).toEqual([
+        '/api/conversations.info',
+        '/api/conversations.setTopic',
+        '/api/chat.postMessage',
+      ]);
+      const reply = JSON.parse(fetchMock.mock.calls[2][1].body);
+      expect(reply.thread_ts).toBe(message.ts);
+      expect(reply.text).toContain('Check the channel topic');
+      expect(reply.text).not.toContain('Please try again later');
+    },
+  );
+
   test('preserves karma reply placement', async () => {
     const text = '<@U34567890> ++';
     await dispatchMessage({ text });

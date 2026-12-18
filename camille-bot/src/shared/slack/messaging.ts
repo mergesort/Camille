@@ -33,9 +33,14 @@ async function slackRequest(
   if (!response.ok) throw new Error(operation + ' failed with HTTP ' + response.status);
   const data = await response.json<SlackApiResponse>();
   if (data?.ok === true) return data;
-  if (data?.ok !== false) throw new Error('Invalid Slack response');
+  if (data?.ok !== false || typeof data.error !== 'string' || !data.error) {
+    throw new Error('Invalid Slack response');
+  }
   if (data.error === 'missing_scope') throw new MissingScopeError(data.needed || scope, operation);
-  throw new SlackRejection(operation + ': ' + (data.error || 'Unknown error'));
+  // Slack can report either error after applying a write, so the outcome is unknown.
+  const message = operation + ': ' + data.error;
+  if (data.error === 'internal_error' || data.error === 'fatal_error') throw new Error(message);
+  throw new SlackRejection(message);
 }
 
 export async function getSlackUser(id: string, token: string) {

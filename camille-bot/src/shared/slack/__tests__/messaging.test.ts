@@ -6,6 +6,7 @@
 
 import {
   addSlackReaction,
+  SlackRejection,
   MissingScopeError,
   getSlackChannelInfo,
   sendSlackEphemeralMessage,
@@ -208,7 +209,7 @@ describe('updateSlackChannelTopic', () => {
         topic: 'New topic',
         token: 'test-token',
       }),
-    ).rejects.toThrow('Failed to update channel topic');
+    ).rejects.toBeInstanceOf(SlackRejection);
   });
 
   test('should use fallback scope when needed field is not provided', async () => {
@@ -221,17 +222,13 @@ describe('updateSlackChannelTopic', () => {
       }),
     } as Response);
 
-    try {
-      await updateSlackChannelTopic({
+    await expect(
+      updateSlackChannelTopic({
         channel: 'C12345',
         topic: 'New topic',
         token: 'test-token',
-      });
-    } catch (error) {
-      expect(error).toBeInstanceOf(MissingScopeError);
-      // Should use fallback scope
-      expect((error as MissingScopeError).neededScope).toBe('channels:write.topic');
-    }
+      }),
+    ).rejects.toMatchObject({ name: 'MissingScopeError', neededScope: 'channels:write.topic' });
   });
 });
 

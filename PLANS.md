@@ -43,3 +43,5 @@ A failed history listing let a retry overwrite a known deletion, and a delayed s
 Simplified link processing and separated reply formatting from storage. A regression test showed one rejected deletion could end background processing while a second write was pending. Camille now waits for each deletion. A temporary comparison matched the prior replies, URLs, KV keys and expirations across 1,344 cases. Both earlier deletion reproductions and all 248 tests passed.
 
 Restored verbose Slack delivery and link diagnostics. A signed local Worker deletion produced six correlated entries with a successful KV marker and no private URL marker. The local check passed all 249 tests. Cloudflare sampling stays at 10%. No live Slack or production operations ran.
+
+Signed Slack fixtures reproduced unsafe retry advice after a topic write returned `internal_error` or `fatal_error`. Camille now asks the user to check the topic in both cases and when the error code is missing. The tests verify the threaded warning and that no second write follows. The full local check passed 252 tests with mocked Slack and a Worker dry run.
