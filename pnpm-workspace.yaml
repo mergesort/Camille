@@ -1,0 +1,6 @@
+packages:
+  - camille-bot
+onlyBuiltDependencies:
+  - esbuild
+  - sharp
+  - workerd

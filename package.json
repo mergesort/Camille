@@ -2,9 +2,30 @@
   "name": "camille-project",
   "private": true,
   "scripts": {
-    "agents": "dotagents"
+    "agents": "dotagents",
+    "dev": "pnpm --dir camille-bot dev",
+    "dev-local": "pnpm --dir camille-bot dev-local",
+    "deploy:dry-run": "pnpm --dir camille-bot deploy:dry-run",
+    "types:generate": "pnpm --dir camille-bot types:generate",
+    "types:check": "pnpm --dir camille-bot types:check",
+    "test": "pnpm --dir camille-bot test --runInBand",
+    "typecheck": "pnpm --dir camille-bot typecheck",
+    "build": "pnpm --dir camille-bot build",
+    "test:watch": "pnpm --dir camille-bot test --watch",
+    "format": "oxfmt --write .",
+    "format:check": "oxfmt --check .",
+    "lint": "oxlint --deny-warnings",
+    "lint:fix": "oxlint --fix",
+    "agents:check": "bash scripts/check-agents.sh",
+    "check": "pnpm agents:check && pnpm format:check && pnpm lint && pnpm types:check && pnpm typecheck && pnpm test && pnpm build"
   },
   "devDependencies": {
-    "@iannuttall/dotagents": "0.1.3"
+    "@iannuttall/dotagents": "0.1.3",
+    "oxlint": "1.98.0",
+    "oxfmt": "0.83.0"
+  },
+  "packageManager": "pnpm@10.33.0",
+  "engines": {
+    "node": "24.x"
   }
 }

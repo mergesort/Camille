@@ -1,0 +1,28 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "camille-bot",
+  "main": "src/index.ts",
+  "compatibility_date": "2024-09-23",
+  "compatibility_flags": ["nodejs_compat"],
+  "preview_urls": true,
+  "workers_dev": true,
+  "keep_vars": true,
+  "vars": {
+    "SLACK_COMMUNITY_ID": "T031NHW8U",
+    "API_HOST": "https://camille.mergesort.workers.dev",
+  },
+  "kv_namespaces": [
+    {
+      "binding": "kv",
+      "id": "612eb6b40758414cb48e9cc7a97339ed",
+      "preview_id": "90f9fee05ec04c0085449193b82b6cdc",
+    },
+  ],
+  "ai": {
+    "binding": "AI",
+  },
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 0.1,
+  },
+}

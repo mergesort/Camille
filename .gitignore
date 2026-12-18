@@ -58,9 +58,6 @@ coverage/
 # Package manager lock files (if you are using npm, yarn, or pnpm)
 yarn.lock
 package-lock.json
-pnpm-lock.yaml
-!/package-lock.json
-!/camille-bot/package-lock.json
 
 # Wrangler-generated runtime types are part of the Worker contract.
 !/camille-bot/worker-configuration.d.ts
