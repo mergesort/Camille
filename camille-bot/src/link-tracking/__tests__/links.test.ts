@@ -386,17 +386,8 @@ describe('Link Tracking', () => {
 
       const result = await processMessageLinks(message, mockKVStore, mockLogger);
 
-      // Verify response was generated
-      expect(result.response).toBeDefined();
-      expect(result.response).toContain('also being discussed');
-      expect(result.response).toContain('?thread_ts=111111000.000000&cid=C12345');
-
-      // Logs retain the outcome without recording the full permalink.
-      expect(mockLogger.debug).toHaveBeenCalledWith(
-        'Created permalink',
-        expect.objectContaining({
-          isThreaded: true,
-        }),
+      expect(result.response).toBe(
+        ':camille-hi-there: That link is also being discussed in <https://slack.com/archives/C12345/p111111111111111?thread_ts=111111000.000000&cid=C12345|this message> in this channel',
       );
     });
 
@@ -879,174 +870,60 @@ describe('Link Tracking', () => {
   });
 
   describe('processMessageDeletion', () => {
-    test('should delete link reference when message is deleted', async () => {
-      // Set up a test link that exists in storage
-      const existingLink = {
-        url: 'https://example-site.com/article',
-        channelId: 'C12345',
-        messageId: '123456789.123456',
-        userId: 'U12345',
-        timestamp: '2023-03-01T12:00:00.000Z',
-      };
+    const message = {
+      channel: 'C12345',
+      ts: '123456789.123456',
+      text: '<https://example.com/a> <https://example.com/b>',
+    };
 
-      mockKVStore.get.mockImplementation(async (key: string) => {
-        if (key.includes('example-site.com')) {
-          return existingLink;
-        }
-        return null;
+    test('waits for sibling deletions even when one marker fails', async () => {
+      let finishWrite!: () => void;
+      const pending = new Promise<void>((resolve) => {
+        finishWrite = resolve;
       });
-
-      const event = {
-        ts: '123456789.123456',
-        channel: 'C12345',
-        previous_message: {
-          text: 'Check out <https://example-site.com/article>',
-          ts: '123456789.123456',
-          user: 'U12345',
-        },
-      };
-
-      await processMessageDeletion(event, mockKVStore, mockLogger);
-
-      // Verify the link was found and deleted
-      expect(mockKVStore.get).toHaveBeenCalledWith(expect.stringContaining('example-site.com'));
-      expect(mockKVStore.delete).toHaveBeenCalledWith(expect.stringContaining('example-site.com'));
-      expect(mockLogger.debug).toHaveBeenCalledWith(
-        'Message deletion: Recorded link deletion',
-        expect.objectContaining({
-          messageTs: '123456789.123456',
-        }),
-      );
+      mockKVStore.set
+        .mockRejectedValueOnce(new Error('KV unavailable'))
+        .mockReturnValueOnce(pending);
+      mockKVStore.get.mockResolvedValue(null);
+      const work = processMessageDeletion(message, mockKVStore, mockLogger);
+      const nextTurn = new Promise<string>((resolve) => setImmediate(() => resolve('pending')));
+      await expect(Promise.race([work, nextTurn])).resolves.toBe('pending');
+      expect(mockKVStore.set).toHaveBeenCalledTimes(2);
+      finishWrite();
+      await work;
+      expect(mockLogger.error).toHaveBeenCalledTimes(1);
+      expect(mockKVStore.get).toHaveBeenCalledTimes(1);
     });
 
-    test('should not delete link reference when message is different', async () => {
-      // Set up a test link that exists in storage but with a different message ID
-      const existingLink = {
-        url: 'https://example-site.com/article',
-        channelId: 'C12345',
-        messageId: '999999999.999999', // Different from the deleted message
-        userId: 'U12345',
-        timestamp: '2023-03-01T12:00:00.000Z',
-      };
-
-      mockKVStore.get.mockImplementation(async (key: string) => {
-        if (key.includes('example-site.com')) {
-          return existingLink;
-        }
-        return null;
-      });
-
-      const event = {
-        ts: '123456789.123456',
-        channel: 'C12345',
-        previous_message: {
-          text: 'Check out <https://example-site.com/article>',
-          ts: '123456789.123456', // Different from the stored link
-          user: 'U12345',
+    test('marks each distinct URL and removes only legacy shares owned by the deleted message', async () => {
+      mockKVStore.get.mockImplementation(async (key) => ({
+        channelId: message.channel,
+        messageId: key === 'link:example.com/b' ? '999999999.999999' : message.ts,
+      }));
+      await processMessageDeletion(
+        {
+          ...message,
+          text: message.text + ' <http://www.example.com/a> <https://example.com/c>',
         },
-      };
+        mockKVStore,
+        mockLogger,
+      );
 
-      await processMessageDeletion(event, mockKVStore, mockLogger);
-
-      // The unrelated legacy record remains, while a tombstone is still recorded.
-      expect(mockKVStore.get).toHaveBeenCalledWith(expect.stringContaining('example-site.com'));
-      expect(mockKVStore.delete).not.toHaveBeenCalled();
+      expect(mockKVStore.set).toHaveBeenCalledTimes(3);
       expect(mockKVStore.set).toHaveBeenCalledWith(
         expect.stringMatching(/^link-entry:.*:0-deleted$/),
         true,
-        expect.objectContaining({ expirationTtl: 604800 }),
+        { expirationTtl: 604800 },
       );
-      expect(mockLogger.debug).toHaveBeenCalledWith(
-        'Message deletion: Recorded link deletion',
-        expect.objectContaining({
-          messageTs: '123456789.123456',
-        }),
-      );
-    });
-
-    test('should handle multiple links in a deleted message', async () => {
-      // Set up multiple test links
-      mockKVStore.get.mockImplementation(async (key: string) => {
-        if (key.includes('example-site.com')) {
-          return {
-            url: 'https://example-site.com/article',
-            channelId: 'C12345',
-            messageId: '123456789.123456',
-            userId: 'U12345',
-            timestamp: '2023-03-01T12:00:00.000Z',
-          };
-        } else if (key.includes('another-site.com')) {
-          return {
-            url: 'https://another-site.com/post',
-            channelId: 'C12345',
-            messageId: '123456789.123456',
-            userId: 'U12345',
-            timestamp: '2023-03-01T12:00:00.000Z',
-          };
-        }
-        return null;
-      });
-
-      const event = {
-        ts: '123456789.123456',
-        channel: 'C12345',
-        previous_message: {
-          text: 'Check out <https://example-site.com/article> and <https://another-site.com/post>',
-          ts: '123456789.123456',
-          user: 'U12345',
-        },
-      };
-
-      await processMessageDeletion(event, mockKVStore, mockLogger);
-
-      // Verify both links were found and deleted
       expect(mockKVStore.delete).toHaveBeenCalledTimes(2);
-      expect(mockKVStore.set).toHaveBeenCalledTimes(2);
-      expect(mockKVStore.delete).toHaveBeenCalledWith(expect.stringContaining('example-site.com'));
-      expect(mockKVStore.delete).toHaveBeenCalledWith(expect.stringContaining('another-site.com'));
+      expect(mockKVStore.delete).toHaveBeenCalledWith('link:example.com/a');
+      expect(mockKVStore.delete).toHaveBeenCalledWith('link:example.com/c');
     });
 
-    test('should ignore messages without previous content', async () => {
-      const event = {
-        ts: '123456789.123456',
-        channel: 'C12345',
-        // No previous_message property
-      };
-
-      await processMessageDeletion(event, mockKVStore, mockLogger);
-
-      // Should log that no previous message content is available
-      expect(mockLogger.debug).toHaveBeenCalledWith(
-        'Message deletion: No previous message content available',
-        expect.any(Object),
-      );
-
-      // No storage operations should be performed
+    test('ignores deleted messages without links', async () => {
+      await processMessageDeletion({ ...message, text: 'No links' }, mockKVStore, mockLogger);
       expect(mockKVStore.get).not.toHaveBeenCalled();
-      expect(mockKVStore.delete).not.toHaveBeenCalled();
-    });
-
-    test('should handle messages with no links', async () => {
-      const event = {
-        ts: '123456789.123456',
-        channel: 'C12345',
-        previous_message: {
-          text: 'This is a message with no links',
-          ts: '123456789.123456',
-          user: 'U12345',
-        },
-      };
-
-      await processMessageDeletion(event, mockKVStore, mockLogger);
-
-      // Should log that no links were found
-      expect(mockLogger.debug).toHaveBeenCalledWith(
-        'Message deletion: No links found in deleted message',
-        expect.any(Object),
-      );
-
-      // No storage operations should be performed
-      expect(mockKVStore.get).not.toHaveBeenCalled();
+      expect(mockKVStore.set).not.toHaveBeenCalled();
       expect(mockKVStore.delete).not.toHaveBeenCalled();
     });
   });

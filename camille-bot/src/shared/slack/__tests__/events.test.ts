@@ -272,6 +272,26 @@ describe('signed feature dispatch', () => {
     );
   }
 
+  test('ignores a deletion without the original message', async () => {
+    await postMessage({ subtype: 'message_deleted' });
+    expect(options.storage.set).not.toHaveBeenCalled();
+    expect(options.storage.get).not.toHaveBeenCalled();
+    expect(options.storage.delete).not.toHaveBeenCalled();
+  });
+
+  test('deletes the original share even when the deletion has a different timestamp', async () => {
+    options.storage.get.mockResolvedValueOnce({
+      channelId: message.channel,
+      messageId: message.ts,
+    });
+    await postMessage({
+      subtype: 'message_deleted',
+      ts: '1712345679.000000',
+      previous_message: message,
+    });
+    expect(options.storage.delete).toHaveBeenCalledWith('link:x.com/user/status/1?a=abc');
+  });
+
   test('acknowledges Slack while the reply is pending and keeps it alive with waitUntil', async () => {
     let finish!: (response: Response) => void;
     const pending = new Promise<Response>((resolve) => {

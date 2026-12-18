@@ -7,6 +7,7 @@
 import type { Logger } from '../shared/logging/logger';
 import type { KVStore } from '../shared/storage/kv-store';
 import {
+  type LinkData,
   getLinkData,
   hasProcessedLinkShare,
   normalizeUrl,
@@ -68,9 +69,7 @@ export async function processMessageLinks(
   try {
     return await processing;
   } finally {
-    if (activeMessageProcessing.get(processingKey) === processing) {
-      activeMessageProcessing.delete(processingKey);
-    }
+    activeMessageProcessing.delete(processingKey);
   }
 }
 
@@ -80,365 +79,119 @@ async function processMessageLinksOnce(
   logger: Logger,
   options: LinkProcessingOptions,
 ): Promise<LinkProcessingResult> {
-  // Generate a unique trace ID for this message processing
-  const traceId = `msg_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+  const linksFound = extractLinks(message.text);
+  if (!linksFound.length) return { linksFound };
 
-  // Extract links from message
-  const links = extractLinks(message.text);
+  // Slack can display the same URL several ways. Only write each KV key once.
+  const uniqueLinks = new Map(linksFound.map((url) => [normalizeUrl(url), url]));
+  const responses = await Promise.all(
+    [...uniqueLinks].map(async ([normalizedUrl, url]) => {
+      const needsContext =
+        !options.suppressContextResponse &&
+        !ALLOWLISTED_HOSTS.some((host) => normalizedUrl.startsWith(host));
 
-  if (links.length === 0) {
-    return { linksFound: [] };
-  }
-
-  logger.debug('Found links in message', {
-    traceId,
-    linkCount: links.length,
-    messageTs: message.ts,
-  });
-
-  // Check if any links have been shared before
-  const contextResponses: Set<string> = new Set(); // Use a Set to avoid duplicate messages
-
-  // Slack can include multiple display forms that normalize to the same URL.
-  // Process each normalized URL once so one message never writes the same KV key concurrently.
-  const uniqueLinks = new Map(links.map((url) => [normalizeUrl(url), url]));
-
-  const lookups = [...uniqueLinks].map(async ([normalizedUrl, url]) => {
-    const needsContext =
-      !options.suppressContextResponse &&
-      !ALLOWLISTED_HOSTS.some((host) => normalizedUrl.startsWith(host));
-
-    // History is optional. Without the message's own state we can't safely write or reply.
-    const [processed, history] = await Promise.allSettled([
-      hasProcessedLinkShare(normalizedUrl, message.channel, message.ts, storage),
-      needsContext ? getLinkData(normalizedUrl, storage) : null,
-    ]);
-    if (processed.status === 'rejected') {
-      logger.error(
-        'Failed to check link share',
-        processed.reason instanceof Error ? processed.reason : undefined,
-        { traceId },
-      );
-      return null;
-    }
-    if (processed.value) return null;
-    if (history.status === 'rejected') {
-      logger.error(
-        'Failed to read link history',
-        history.reason instanceof Error ? history.reason : undefined,
-        { traceId },
-      );
-    }
-    return {
-      url,
-      normalizedUrl,
-      existingLink: history.status === 'fulfilled' ? history.value : null,
-    };
-  });
-
-  const newShares = (await Promise.all(lookups)).filter((share) => share !== null);
-  for (const { existingLink } of newShares) {
-    if (existingLink) {
-      const isSameMessageLink =
-        existingLink.channelId === message.channel && existingLink.messageId === message.ts;
-
-      // Slack retries can re-deliver the same message event. If the stored link already
-      // points to this exact message, treat it as link-scoped idempotent and skip context.
-      if (isSameMessageLink) {
-        logger.debug('Skipping context for link already stored by this message', {
-          traceId,
-          messageTs: message.ts,
-        });
-        continue;
+      // History is optional. Without the message's own state we can't safely write or reply.
+      const [processed, history] = await Promise.allSettled([
+        hasProcessedLinkShare(normalizedUrl, message.channel, message.ts, storage),
+        needsContext ? getLinkData(normalizedUrl, storage) : null,
+      ]);
+      if (processed.status === 'rejected') {
+        logger.error(
+          'Failed to check link share',
+          processed.reason instanceof Error ? processed.reason : undefined,
+        );
+        return;
       }
+      if (processed.value) return;
 
-      logger.debug('Found existing link', {
-        traceId,
-        currentChannel: message.channel,
-        currentThread: message.thread_ts || message.ts,
-        currentUser: message.user,
-        messageTs: message.ts,
-        existingMessageId: existingLink.messageId,
-        timestamp: existingLink.timestamp,
-        comparison: {
-          sameChannel: existingLink.channelId === message.channel,
-          sameUser: existingLink.userId === message.user,
-          threadCheck: !message.thread_ts || message.thread_ts !== existingLink.messageId,
-          messageIdComparison: `${message.thread_ts || message.ts} !== ${existingLink.messageId}`,
-        },
-      });
-
-      // Create a permalink reference
-      // Slack message permalinks follow the format:
-      // https://slack.com/archives/{channelId}/p{messageId without the dot}
-      // For threaded messages, add the thread_ts as a query parameter
-      let linkReference = '';
-      if (existingLink.channelId && existingLink.messageId) {
-        // Convert the messageId by removing the dot (Slack format)
-        const formattedMessageId = existingLink.messageId.replace('.', '');
-
-        // Create a proper Slack permalink
-        let permalink = `https://slack.com/archives/${existingLink.channelId}/p${formattedMessageId}`;
-
-        // If this was in a thread, add the thread parameters
-        if (existingLink.thread_ts) {
-          permalink += `?thread_ts=${existingLink.thread_ts}&cid=${existingLink.channelId}`;
-
-          logger.debug('Added thread parameters to permalink', {
-            traceId,
-            threadTs: existingLink.thread_ts,
-            channelId: existingLink.channelId,
-          });
-        }
-
-        // Use Slack's link format: <URL|text>
-        linkReference = ` <${permalink}|this message>`;
-
-        logger.debug('Created permalink', {
-          traceId,
-          channelId: existingLink.channelId,
-          messageId: existingLink.messageId,
-          threadTs: existingLink.thread_ts,
-          formattedMessageId,
-          isThreaded: !!existingLink.thread_ts,
-        });
+      try {
+        await storeLink(
+          normalizedUrl,
+          {
+            url,
+            channelId: message.channel,
+            messageId: message.ts,
+            userId: message.user,
+            timestamp: new Date().toISOString(),
+            thread_ts: message.thread_ts,
+          },
+          storage,
+        );
+      } catch (error) {
+        logger.error('Failed to store link', error instanceof Error ? error : undefined);
       }
-
-      // Create context-specific messages based on where the link was shared
-      if (existingLink.channelId !== message.channel) {
-        // Cross-channel reshare
-        const contextMessage = `:camille-hi-there: That link is also being discussed in${linkReference} in <#${existingLink.channelId}>`;
-        contextResponses.add(contextMessage);
-      } else if (message.thread_ts && existingLink.thread_ts === message.thread_ts) {
-        // Same thread reshare - matches when both have the same parent thread
-        const contextMessage = `:camille-hi-there: That link was previously shared in this thread by <@${existingLink.userId}>`;
-        contextResponses.add(contextMessage);
-      } else {
-        // Different thread or top-level message in same channel
-        const contextMessage = `:camille-hi-there: That link is also being discussed in${linkReference} in this channel`;
-        contextResponses.add(contextMessage);
+      if (history.status === 'rejected') {
+        logger.error(
+          'Failed to read link history',
+          history.reason instanceof Error ? history.reason : undefined,
+        );
+        return;
       }
-    } else {
-      logger.debug('No existing link found', { traceId });
-    }
-  }
+      return history.value ? formatLinkContext(message, history.value) : undefined;
+    }),
+  );
 
-  const storeLinkPromises = newShares.map(({ url, normalizedUrl }) => {
-    const linkData = {
-      url,
-      channelId: message.channel,
-      messageId: message.ts,
-      userId: message.user,
-      timestamp: new Date().toISOString(),
-      thread_ts: message.thread_ts, // Store the thread_ts if this message is in a thread
-    };
-
-    // Return the promise to store in KV with error handling
-    return storeLink(normalizedUrl, linkData, storage).catch((error) => {
-      logger.error(
-        'Failed to store link',
-        error instanceof Error ? error : new Error(String(error)),
-        {
-          traceId,
-        },
-      );
-      // Don't throw - we want to continue processing other links
-    });
-  });
-
-  // Store all links in parallel
-  await Promise.all(storeLinkPromises);
-
-  // Prepare response if any context was found
-  const response = contextResponses.size > 0 ? Array.from(contextResponses).join('\n') : undefined;
-
+  const context = new Set(responses.filter((response) => response !== undefined));
   logger.debug('Link processing complete', {
-    traceId,
-    foundLinks: links.length,
-    contextResponses: contextResponses.size,
-    hasResponse: !!response,
-    contextResponseSuppressed: Boolean(options.suppressContextResponse),
+    foundLinks: linksFound.length,
+    contextResponses: context.size,
   });
-
-  return {
-    linksFound: links,
-    response,
-  };
+  return { linksFound, response: [...context].join('\n') || undefined };
 }
 
-/**
- * Extract links from message text
- * Only extracts URLs with protocols (http/https) OR URLs with paths
- * Filters out simple bare domains that Slack auto-linkifies but users didn't intend as actual links
- */
+function formatLinkContext(message: LinkMessage, previous: LinkData): string | undefined {
+  const { channelId, messageId, thread_ts, userId } = previous;
+  const sameChannel = channelId === message.channel;
+  if (sameChannel && messageId === message.ts) return;
+  if (sameChannel && thread_ts && thread_ts === message.thread_ts) {
+    return `:camille-hi-there: That link was previously shared in this thread by <@${userId}>`;
+  }
+
+  let reference = '';
+  if (channelId && messageId) {
+    const permalink = `https://slack.com/archives/${channelId}/p${messageId.replace('.', '')}`;
+    const query = thread_ts ? `?thread_ts=${thread_ts}&cid=${channelId}` : '';
+    reference = ` <${permalink}${query}|this message>`;
+  }
+  const location = sameChannel ? 'this channel' : `<#${channelId}>`;
+  return `:camille-hi-there: That link is also being discussed in${reference} in ${location}`;
+}
+
 function extractLinks(text: string): string[] {
-  const processedText = stripSlackCode(text);
-
-  // Extract Slack-formatted URLs
-  // Slack formats URLs as <URL> or <URL|display text>
-  const slackLinks: string[] = [];
-
-  let match;
-  while ((match = SLACK_FORMATTED_URL_REGEX.exec(processedText)) !== null) {
-    // match[1] contains the URL part of the Slack link format
-    if (match[1] && !match[1].startsWith('@') && !match[1].startsWith('#')) {
-      // Skip user mentions (<@U12345>) and channel mentions (<#C12345>)
-
-      const url = match[1];
-
-      // Enhanced filtering logic for intentional links
-      if (isIntentionalLink(url)) {
-        slackLinks.push(url);
-      }
+  const links = new Set<string>();
+  for (const [, url] of stripSlackCode(text).matchAll(SLACK_FORMATTED_URL_REGEX)) {
+    if (url && !url.startsWith('@') && !url.startsWith('#') && isIntentionalLink(url)) {
+      links.add(url);
     }
   }
-
-  // Return unique links
-  return Array.from(new Set(slackLinks));
+  return [...links];
 }
 
-/**
- * Determine if a URL represents an intentional link that should be tracked
- * This function implements strict filtering to avoid tracking casual domain mentions
- */
 function isIntentionalLink(url: string): boolean {
-  // Bare domains should never be tracked, even if Slack added a protocol.
-  if (isBareDomainUrl(url)) {
-    return false;
-  }
+  if (isBareDomainUrl(url)) return false;
 
-  // For URLs without protocols, check if they have meaningful paths
-  const parts = url.split('/');
-  const domain = parts[0] ?? '';
-  const pathParts = parts.slice(1);
+  const [domain = '', ...path] = url.split('/');
+  if (path.some((part) => part.trim())) return true;
+  if (url.includes('?') && url.includes('=')) return true;
+  if (url.split('#')[1]) return true;
 
-  // Check if there's a meaningful path (not just empty or single slash)
-  const hasMeaningfulPath =
-    pathParts.length > 0 && pathParts.some((part) => part && part.trim() !== '');
-
-  if (hasMeaningfulPath) {
-    return true;
-  }
-
-  // Additional checks for URLs that include explicit targeting details.
-  // Check for query parameters (indicates intentional sharing)
-  if (url.includes('?') && url.includes('=')) {
-    return true;
-  }
-
-  // Check for fragments/anchors (indicates intentional sharing)
-  if (url.includes('#') && url.split('#')[1]) {
-    return true;
-  }
-
-  // Check for structural indicators of intentional links
-  // These patterns indicate the URL is likely meant to be a functional link
-
-  // Subdomains (beyond www) often indicate intentional links
-  // e.g., api.example.com, docs.github.com, mail.google.com
-  const domainParts = domain.split('.');
-  if (domainParts.length > 2) {
-    // Has subdomain - check if it's not just 'www'
-    const subdomain = domainParts[0]?.toLowerCase();
-    if (subdomain !== 'www') {
-      return true;
-    }
-  }
-
-  // Port numbers indicate technical/intentional links
-  // e.g., localhost:3000, example.com:8080
-  if (domain.includes(':') && /:\d+$/.test(domain)) {
-    return true;
-  }
-
-  // Filter out simple bare domains using structural patterns
-  // These patterns identify casual domain mentions vs intentional links
-
-  // Single word + common TLD pattern (likely casual mention)
-  // e.g., hello.app, mysite.com, test.io
-  if (/^[a-zA-Z0-9-]+\.[a-zA-Z]{2,4}$/.test(domain)) {
-    return false;
-  }
-
-  // Multiple words in domain (more likely intentional)
-  // e.g., my-awesome-app.com, super-cool-site.io
-  if (/^[a-zA-Z0-9]+-[a-zA-Z0-9-]+\.[a-zA-Z]{2,4}$/.test(domain)) {
-    // Even multi-word domains can be casual mentions, so be conservative
-    return false;
-  }
-
-  // For any other bare domains, be conservative and don't track them
-  // This errs on the side of not tracking rather than over-tracking
-  return false;
+  const parts = domain.split('.');
+  return (parts.length > 2 && parts[0]?.toLowerCase() !== 'www') || /:\d+$/.test(domain);
 }
 
-/**
- * Process message deletion events
- * When a message is deleted, we need to check if it contained tracked links
- * and delete them from storage
- */
 export async function processMessageDeletion(
-  event: {
-    ts: string;
-    channel: string;
-    previous_message?: {
-      text: string;
-      ts: string;
-      user?: string;
-      thread_ts?: string;
-    };
-  },
+  message: Pick<LinkMessage, 'channel' | 'text' | 'ts'>,
   storage: KVStore,
   logger: Logger,
 ): Promise<void> {
-  // Generate a unique trace ID for this deletion processing
-  const traceId = `del_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
-
-  // If we don't have the previous message content, we can't do anything
-  if (!event.previous_message) {
-    logger.debug('Message deletion: No previous message content available', {
-      traceId,
-      messageTs: event.ts,
-    });
-    return;
-  }
-
-  // Extract links from the deleted message
-  const links = extractLinks(event.previous_message.text);
-
-  if (links.length === 0) {
-    logger.debug('Message deletion: No links found in deleted message', {
-      traceId,
-      messageTs: event.ts,
-    });
-    return;
-  }
-
-  logger.debug('Message deletion: Found links in deleted message', {
-    traceId,
-    linkCount: links.length,
-    messageTs: event.ts,
-  });
-
-  const normalizedLinks = [...new Set(links.map(normalizeUrl))];
-
-  // Record immutable deletion markers so late processing and Slack retries cannot
-  // resurrect a deleted message's link share.
-  const linkLookupPromises = normalizedLinks.map(async (normalizedUrl) => {
-    await recordLinkDeletion(normalizedUrl, event.channel, event.previous_message!.ts, storage);
-
-    logger.debug('Message deletion: Recorded link deletion', {
-      traceId,
-      messageTs: event.ts,
-    });
-  });
-
-  // Wait for all operations to complete
-  await Promise.all(linkLookupPromises);
-
-  logger.debug('Message deletion: Processing complete', {
-    traceId,
-    deletedCount: normalizedLinks.length,
-    totalLinksFound: links.length,
-  });
+  const urls = new Set(extractLinks(message.text).map(normalizeUrl));
+  await Promise.all(
+    [...urls].map(async (url) => {
+      try {
+        await recordLinkDeletion(url, message.channel, message.ts, storage);
+      } catch (error) {
+        logger.error('Failed to record link deletion', error instanceof Error ? error : undefined);
+      }
+    }),
+  );
 }

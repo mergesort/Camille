@@ -129,11 +129,7 @@ async function dispatch(
       typeof previous['ts'] === 'string'
     ) {
       await processMessageDeletion(
-        {
-          channel,
-          ts: typeof ts === 'string' ? ts : previous['ts'],
-          previous_message: { text: previous['text'], ts: previous['ts'] },
-        },
+        { channel, text: previous['text'], ts: previous['ts'] },
         storage,
         logger,
       );
