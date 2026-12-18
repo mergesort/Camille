@@ -37,7 +37,7 @@ This guide will walk you through setting up and testing the Camille Bot locally.
 
 ## Step 2: Configure Local Environment
 
-1. Create a `.dev.vars` file in the project root (using the `.dev.vars.example` as a template):
+Copy `camille-bot/.dev.vars.example` to `camille-bot/.dev.vars` and fill in your test workspace settings. Keep the template free of credentials.
 
 ```
 API_HOST="your-ngrok-url-will-be-set-automatically"

@@ -18,6 +18,9 @@ build/
 # Environment variables and secrets
 .env
 .env.*
+.dev.vars
+.dev.vars.*
+!/camille-bot/.dev.vars.example
 
 # Editor and IDE files
 .cursor/*
@@ -64,7 +67,6 @@ pnpm-lock.yaml
 
 # Wrangler-generated runtime types are part of the Worker contract.
 !/camille-bot/worker-configuration.d.ts
-camille-bot/.dev.vars
 camille-bot/wrangler.toml
 camille-bot/wrangler.dev.toml
 

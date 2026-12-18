@@ -17,3 +17,5 @@ Work through one phase per pull request. Verify each milestone locally, record t
 Keep TypeScript and module boundaries simple. Skip Effect, Sentry, Git hooks, Knip and dependency-cruiser. The upstream clean-link and notification changes are already in main. Carry the local configuration and tooling into phase 2 and the remaining application changes into phase 3. Ignore incidental executable bits.
 
 Phase 1 used the workflow dependency versions. TypeScript built, 181 tests passed in 12 suites and Wrangler bundled with KV and AI in dry-run mode. Agent links are tracked so ordinary checkouts need no interactive setup. Hosted validation and production behavior remain unverified.
+
+The local setup guide points to `camille-bot/.dev.vars`. An isolated Git check caught the unprotected root file before the fix and now covers both locations, named environments and the tracked template. The release guard accepted the account from the original workflow and rejected a different ID offline.
