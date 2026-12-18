@@ -1,7 +1,7 @@
 import { processHelpCommand } from '../help';
-import { KVStore } from '../../shared/storage/kv-store';
-import { Logger } from '../../shared/logging/logger';
-import { Config } from '../../shared/config/config';
+import type { KVStore } from '../../shared/storage/kv-store';
+import type { Logger } from '../../shared/logging/logger';
+import type { Config } from '../../shared/config/config';
 
 describe('Help Module', () => {
   // Mock dependencies

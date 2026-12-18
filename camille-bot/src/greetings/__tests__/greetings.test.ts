@@ -3,8 +3,8 @@
  */
 
 import { processGreeting } from '../greetings';
-import { Logger } from '../../shared/logging/logger';
-import { Config } from '../../shared/config/config';
+import type { Logger } from '../../shared/logging/logger';
+import type { Config } from '../../shared/config/config';
 
 // Mock logger
 const mockLogger: Logger = {

@@ -55,7 +55,7 @@ export class CloudflareLogger implements Logger {
     };
 
     if (error) {
-      logData.error = {
+      logData['error'] = {
         message: error.message,
         stack: error.stack,
         name: error.name,

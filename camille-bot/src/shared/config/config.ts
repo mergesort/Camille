@@ -6,22 +6,14 @@
 
 export interface Config {
   apiHost: string;
-  lostHoursChannelId?: string;
-  slackApiToken?: string;
-  slackBotId?: string;
+  lostHoursChannelId?: string | undefined;
+  slackApiToken?: string | undefined;
+  slackBotId?: string | undefined;
   slackCommunityId: string;
-  slackSigningSecret?: string;
+  slackSigningSecret?: string | undefined;
 }
 
-export interface Env {
-  API_HOST: string;
-  kv: KVNamespace;
-  LOST_HOURS_CHANNEL_ID?: string;
-  SLACK_API_TOKEN?: string;
-  SLACK_BOT_ID?: string;
-  SLACK_COMMUNITY_ID: string;
-  SLACK_SIGNING_SECRET?: string;
-}
+export type Env = Cloudflare.Env;
 
 export function getConfig(env: Env): Config {
   return {

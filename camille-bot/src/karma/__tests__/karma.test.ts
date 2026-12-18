@@ -2,10 +2,10 @@
  * Tests for karma functionality
  */
 
-import { Logger } from '../../shared/logging/logger';
-import { KVStore } from '../../shared/storage/kv-store';
-import { processKarmaMessage, initializeRegexes, getRuntimeRegexes } from '../karma';
-import { KarmaData } from '../storage';
+import type { Logger } from '../../shared/logging/logger';
+import type { KVStore } from '../../shared/storage/kv-store';
+import { processKarmaMessage } from '../karma';
+import type { KarmaData } from '../storage';
 import { createKarmaQueryRegex, createLeaderboardRegex } from '../../shared/regex/patterns';
 
 // Setup constants and mocks at the top

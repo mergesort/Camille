@@ -4,8 +4,8 @@
  * Suggests inclusive language and removes tracking parameters from shared links.
  */
 
-import { Logger } from '../shared/logging/logger';
-import { Config } from '../shared/config/config';
+import type { Logger } from '../shared/logging/logger';
+import type { Config } from '../shared/config/config';
 import { cleanSharedLinks } from './clean-links';
 
 // Define trigger phrases to detect
@@ -40,7 +40,7 @@ export async function processMessageForAutoResponse(
   messageText: string,
   userId: string,
   logger: Logger,
-  config: Config,
+  _config: Config,
 ): Promise<AutoResponderResult> {
   try {
     logger.debug('Processing message for auto-response', {

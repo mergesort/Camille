@@ -4,7 +4,7 @@
  * Fetches post data from Bluesky's public API
  */
 
-import { Logger } from '../shared/logging/logger';
+import type { Logger } from '../shared/logging/logger';
 
 const BSKY_PUBLIC_API = 'https://public.api.bsky.app/xrpc';
 
@@ -42,7 +42,7 @@ export interface BlueskyExternalEmbed {
     uri: string;
     title: string;
     description: string;
-    thumb?: string;
+    thumb?: string | undefined;
   };
 }
 
@@ -52,8 +52,8 @@ export interface BlueskyViewRecord {
   cid: string;
   author: {
     handle: string;
-    displayName?: string;
-    avatar?: string;
+    displayName?: string | undefined;
+    avatar?: string | undefined;
   };
   value: {
     text: string;
@@ -89,10 +89,10 @@ export interface BlueskyPost {
   text: string;
   author: {
     handle: string;
-    displayName?: string;
-    avatar?: string;
+    displayName?: string | undefined;
+    avatar?: string | undefined;
   };
-  embed?: BlueskyEmbed;
+  embed?: BlueskyEmbed | undefined;
   createdAt: string;
 }
 
@@ -102,7 +102,7 @@ export function parseBlueskyUrl(url: string): ParsedBlueskyUrl {
   // Matches: https://bsky.app/profile/{handle}/post/{rkey}
   const match = url.match(/^https?:\/\/bsky\.app\/profile\/([^/]+)\/post\/([^/?#]+)/);
 
-  if (!match) {
+  if (!match?.[1] || !match[2]) {
     return { status: 'invalid' };
   }
 
@@ -180,15 +180,15 @@ export async function fetchBlueskyPost(url: string, logger: Logger): Promise<Fet
         author: {
           did: string;
           handle: string;
-          displayName?: string;
-          avatar?: string;
+          displayName?: string | undefined;
+          avatar?: string | undefined;
         };
         record: {
           text: string;
           createdAt: string;
           embed?: unknown;
         };
-        embed?: BlueskyEmbed;
+        embed?: BlueskyEmbed | undefined;
       };
     };
   };
@@ -230,15 +230,21 @@ export interface ExtractedImage {
 type ExtractedMedia =
   | { type: 'none' }
   | { type: 'images'; images: ExtractedImage[] }
-  | { type: 'video'; thumbnailUrl?: string; playlistUrl: string }
-  | { type: 'external'; title: string; description: string; thumb?: string; uri: string };
+  | { type: 'video'; thumbnailUrl?: string | undefined; playlistUrl: string }
+  | {
+      type: 'external';
+      title: string;
+      description: string;
+      thumb?: string | undefined;
+      uri: string;
+    };
 
 export interface ExtractedQuote {
   text: string;
   author: {
     handle: string;
-    displayName?: string;
-    avatar?: string;
+    displayName?: string | undefined;
+    avatar?: string | undefined;
   };
   media: ExtractedMedia;
 }

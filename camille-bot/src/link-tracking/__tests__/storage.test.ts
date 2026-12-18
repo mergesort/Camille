@@ -1,5 +1,4 @@
-import { normalizeUrl, storeLink, getLinkData } from '../storage';
-import { KVStore } from '../../shared/storage/kv-store';
+import { normalizeUrl, storeLink } from '../storage';
 
 describe('Link Tracking Storage', () => {
   describe('normalizeUrl', () => {

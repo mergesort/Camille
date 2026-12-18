@@ -4,7 +4,6 @@
  * Tests for Slack API messaging functions including MissingScopeError handling
  */
 
-import { describe, test, expect, jest, beforeEach } from '@jest/globals';
 import { MissingScopeError, getSlackChannelInfo, updateSlackChannelTopic } from '../messaging';
 
 // Mock global fetch

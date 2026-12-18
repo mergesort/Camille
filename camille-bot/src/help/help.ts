@@ -4,9 +4,9 @@
  * Provides documentation for available bot commands
  */
 
-import { Logger } from '../shared/logging/logger';
-import { KVStore } from '../shared/storage/kv-store';
-import { Config } from '../shared/config/config';
+import type { Logger } from '../shared/logging/logger';
+import type { KVStore } from '../shared/storage/kv-store';
+import type { Config } from '../shared/config/config';
 
 // This will only be initialized when a specific bot ID is provided
 let HELP_COMMAND_REGEX: RegExp | null = null;

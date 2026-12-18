@@ -4,7 +4,7 @@
  * Handles persistence of karma points for users
  */
 
-import { KVStore } from '../shared/storage/kv-store';
+import type { KVStore } from '../shared/storage/kv-store';
 
 // Prefix for karma keys in storage
 export const KARMA_KEY_PREFIX = 'karma:';
@@ -13,7 +13,7 @@ export const KARMA_KEY_PREFIX = 'karma:';
 export interface KarmaData {
   points: number;
   lastUpdated: string; // ISO date string
-  updatedBy?: string; // User ID who last updated
+  updatedBy?: string | undefined; // User ID who last updated
   lastChange?: number; // Amount of last change (positive or negative)
 }
 
@@ -106,11 +106,11 @@ async function updateKarmaLeaderboard(
     }
 
     // Find if the user is already in the leaderboard
-    const userIndex = leaderboard.findIndex((entry) => entry.userId === userId);
+    const user = leaderboard.find((entry) => entry.userId === userId);
 
-    if (userIndex >= 0) {
+    if (user) {
       // Update the user's score
-      leaderboard[userIndex].points = karma.points;
+      user.points = karma.points;
     } else {
       // Add the user to the leaderboard
       leaderboard.push({ userId, points: karma.points });

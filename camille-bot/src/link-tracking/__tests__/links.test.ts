@@ -1,6 +1,6 @@
 import { processMessageLinks, processMessageDeletion } from '../links';
-import { KVStore } from '../../shared/storage/kv-store';
-import { Logger } from '../../shared/logging/logger';
+import type { KVStore } from '../../shared/storage/kv-store';
+import type { Logger } from '../../shared/logging/logger';
 
 // Mock ALLOWLISTED_HOSTS to be empty for testing
 jest.mock('../links', () => {

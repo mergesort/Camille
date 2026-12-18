@@ -4,12 +4,11 @@
  * Handles parsing and responding to karma operations in messages
  */
 
-import { Logger } from '../shared/logging/logger';
-import { KVStore } from '../shared/storage/kv-store';
-import { Config } from '../shared/config/config';
-import { updateUserKarma, getUserKarma, KarmaData, getKarmaLeaderboard } from './storage';
-import { KVNamespace } from '@cloudflare/workers-types';
-import { KARMA_KEY_PREFIX } from './storage';
+import type { Logger } from '../shared/logging/logger';
+import type { KVStore } from '../shared/storage/kv-store';
+import type { Config } from '../shared/config/config';
+import type { KarmaData } from './storage';
+import { updateUserKarma, getUserKarma, getKarmaLeaderboard } from './storage';
 import {
   KARMA_INCREMENT_REGEX,
   KARMA_DECREMENT_REGEX,
@@ -87,10 +86,14 @@ export async function processKarmaMessage(
   storage: KVStore,
   logger: Logger,
   config?: Config,
-): Promise<{ response?: string; operations?: KarmaOperation[]; selfKarmaAttempt?: boolean }> {
+): Promise<{
+  response?: string;
+  operations?: KarmaOperation[];
+  selfKarmaAttempt?: boolean | undefined;
+}> {
   logger.debug('Processing message for karma operations', {
     messagePreview: message.substring(0, 50),
-    hasBotId: config?.slackBotId ? true : false,
+    hasBotId: Boolean(config?.slackBotId),
     botId: config?.slackBotId || 'none',
   });
 
@@ -106,7 +109,7 @@ export async function processKarmaMessage(
       regex: KARMA_QUERY_REGEX.toString(),
     });
 
-    if (match) {
+    if (match?.[1]) {
       const targetUserId = match[1];
       logger.debug('Karma query detected', {
         targetUserId,
@@ -167,6 +170,7 @@ function extractKarmaOperations(message: string, senderUserId: string): KarmaOpe
   // Process increments (++, +++, etc.)
   let match;
   while ((match = KARMA_INCREMENT_REGEX.exec(message)) !== null) {
+    if (!match[1] || !match[2]) continue;
     const targetUserId = match[1];
     const plusChars = match[2];
 
@@ -185,6 +189,7 @@ function extractKarmaOperations(message: string, senderUserId: string): KarmaOpe
   // Process decrements (--, ---, etc.)
   KARMA_DECREMENT_REGEX.lastIndex = 0; // Reset regex state
   while ((match = KARMA_DECREMENT_REGEX.exec(message)) !== null) {
+    if (!match[1] || !match[2]) continue;
     const targetUserId = match[1];
     const minusChars = match[2];
 
@@ -203,6 +208,7 @@ function extractKarmaOperations(message: string, senderUserId: string): KarmaOpe
   // Process add operations (+=N)
   KARMA_ADD_REGEX.lastIndex = 0;
   while ((match = KARMA_ADD_REGEX.exec(message)) !== null) {
+    if (!match[1] || !match[2]) continue;
     const targetUserId = match[1];
     // Floor the decimal value and cap at MAX_KARMA_CHANGE
     const points = Math.min(Math.floor(parseFloat(match[2])), MAX_KARMA_CHANGE);
@@ -217,6 +223,7 @@ function extractKarmaOperations(message: string, senderUserId: string): KarmaOpe
   // Process subtract operations (-=N)
   KARMA_SUBTRACT_REGEX.lastIndex = 0;
   while ((match = KARMA_SUBTRACT_REGEX.exec(message)) !== null) {
+    if (!match[1] || !match[2]) continue;
     const targetUserId = match[1];
     // Floor the decimal value and cap at MAX_KARMA_CHANGE
     const points = Math.min(Math.floor(parseFloat(match[2])), MAX_KARMA_CHANGE);
@@ -294,26 +301,23 @@ function getKarmaChangeMessage(userId: string, points: number, change: number): 
 
   // Positive messages
   const positiveMessages = [
-    (userId: string, points: number) => `You rock <@${userId}>! Now at ${points}.`,
-    (userId: string, points: number) =>
-      `Nice job, <@${userId}>! Your karma just bumped to ${points}.`,
-    (userId: string, points: number) =>
-      `Awesome <@${userId}>! You're now at ${points} ${pluralizedScoreString}.`,
-  ];
+    `You rock <@${userId}>! Now at ${points}.`,
+    `Nice job, <@${userId}>! Your karma just bumped to ${points}.`,
+    `Awesome <@${userId}>! You're now at ${points} ${pluralizedScoreString}.`,
+  ] as const;
 
   // Negative messages
   const negativeMessages = [
-    (userId: string, points: number) => `booooo <@${userId}>! Now at ${points}.`,
-    (userId: string, points: number) => `Tssss <@${userId}>. Dropped your karma to ${points}.`,
-    (userId: string, points: number) =>
-      `Sorry, but I have to drop <@${userId}>'s karma down to ${points} ${pluralizedScoreString}.`,
-  ];
+    `booooo <@${userId}>! Now at ${points}.`,
+    `Tssss <@${userId}>. Dropped your karma to ${points}.`,
+    `Sorry, but I have to drop <@${userId}>'s karma down to ${points} ${pluralizedScoreString}.`,
+  ] as const;
 
   // Select random message based on whether change is positive or negative
   const messages = change >= 0 ? positiveMessages : negativeMessages;
   const randomIndex = Math.floor(Math.random() * messages.length);
 
-  return messages[randomIndex](userId, points);
+  return messages[randomIndex] ?? messages[0];
 }
 
 /**
@@ -458,15 +462,7 @@ async function formatLeaderboardMessage(
  */
 async function getUserInfo(userId: string, storage: KVStore, logger: Logger): Promise<any> {
   try {
-    // In Cloudflare Workers, env vars are passed in through the env object
-    // Using the SLACK_API_TOKEN here via process.env is a bug
-    // Cloudflare provides KV and secrets but doesn't use Node.js process.env
-
-    // Since we can't easily pass the env object through all the function calls,
-    // we'll need to handle this condition gracefully
-    // This typically would come from process.env in Node.js or from a secrets binding in Cloudflare
-
-    const token = process.env.SLACK_API_TOKEN;
+    const token = process.env['SLACK_API_TOKEN'];
     if (!token) {
       logger.error(
         'Slack API token not available, consider updating this logic to get tokens from Cloudflare secrets',

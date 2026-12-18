@@ -4,8 +4,8 @@
  * Handles detection and tracking of lost hours reported by the community
  */
 
-import { Logger } from '../shared/logging/logger';
-import { Config } from '../shared/config/config';
+import type { Logger } from '../shared/logging/logger';
+import type { Config } from '../shared/config/config';
 import {
   createLostHoursIncrementRegex,
   createLostHoursMalformedNegativeRegex,
@@ -116,7 +116,7 @@ export async function processLostHoursMessage(
 
     const match = lostHoursIncrementRegex.exec(messageText);
 
-    if (!match) {
+    if (!match?.[1] || !match[2]) {
       logger.debug('Message did not match lost-hours pattern');
       return {
         status: ProcessingStatus.NO_MATCH,
@@ -285,7 +285,7 @@ function parseTopicForHours(topic: string, logger: Logger): number | null {
 
     const match = hoursRegex.exec(topic);
 
-    if (!match) {
+    if (!match?.[1]) {
       logger.warn('Could not match hours pattern in topic', { topic });
       return null;
     }
@@ -348,7 +348,7 @@ function generateUpdatedTopic(currentTopic: string, newHours: number, logger: Lo
 function formatNumberWithCommas(num: number): string {
   // Handle decimals by splitting on the decimal point
   const parts = num.toString().split('.');
-  const integerPart = parts[0];
+  const integerPart = parts[0] ?? '';
   const decimalPart = parts.length > 1 ? `.${parts[1]}` : '';
 
   // Add commas to integer part

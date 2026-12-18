@@ -4,9 +4,9 @@
  * Handles detection, storage, and contextual responses for shared links in messages
  */
 
-import { Logger } from '../shared/logging/logger';
-import { KVStore } from '../shared/storage/kv-store';
-import { storeLink, getLinkData, LinkData, normalizeUrl, LINK_KEY_PREFIX } from './storage';
+import type { Logger } from '../shared/logging/logger';
+import type { KVStore } from '../shared/storage/kv-store';
+import { storeLink, getLinkData, normalizeUrl, LINK_KEY_PREFIX } from './storage';
 import { stripSlackCode, SLACK_FORMATTED_URL_REGEX } from '../shared/regex/patterns';
 import { isBareDomainUrl } from '../shared/links/url-utils';
 
@@ -23,7 +23,7 @@ export const ALLOWLISTED_HOSTS = [
 // Interface for link processing result
 export interface LinkProcessingResult {
   linksFound: string[];
-  response?: string;
+  response?: string | undefined;
 }
 
 /**
@@ -314,7 +314,7 @@ function isIntentionalLink(url: string): boolean {
 
   // For URLs without protocols, check if they have meaningful paths
   const parts = url.split('/');
-  const domain = parts[0];
+  const domain = parts[0] ?? '';
   const pathParts = parts.slice(1);
 
   // Check if there's a meaningful path (not just empty or single slash)
@@ -344,7 +344,7 @@ function isIntentionalLink(url: string): boolean {
   const domainParts = domain.split('.');
   if (domainParts.length > 2) {
     // Has subdomain - check if it's not just 'www'
-    const subdomain = domainParts[0].toLowerCase();
+    const subdomain = domainParts[0]?.toLowerCase();
     if (subdomain !== 'www') {
       return true;
     }
@@ -375,24 +375,6 @@ function isIntentionalLink(url: string): boolean {
   // For any other bare domains, be conservative and don't track them
   // This errs on the side of not tracking rather than over-tracking
   return false;
-}
-
-/**
- * Format ISO date string to a readable format
- */
-function formatDate(isoString: string): string {
-  try {
-    const date = new Date(isoString);
-    return date.toLocaleDateString('en-US', {
-      weekday: 'short',
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-  } catch (error) {
-    return isoString;
-  }
 }
 
 /**

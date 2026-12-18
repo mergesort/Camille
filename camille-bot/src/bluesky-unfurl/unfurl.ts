@@ -6,7 +6,8 @@
  * to preserve the blue color bar. Only the first image is shown for multi-image posts.
  */
 
-import { BlueskyPost, extractMedia, extractQuote, ExtractedQuote } from './bluesky';
+import type { BlueskyPost, ExtractedQuote } from './bluesky';
+import { extractMedia, extractQuote } from './bluesky';
 
 const BLUESKY_BLUE = '#0085ff';
 const BLUESKY_LOGO = 'https://bsky.app/static/apple-touch-icon.png';
@@ -82,7 +83,7 @@ function formatAttachment(
 
   switch (media.type) {
     case 'images':
-      attachment.image_url = media.images[0].url;
+      if (media.images[0]) attachment.image_url = media.images[0].url;
       if (media.images.length > 1) {
         text =
           (text || '') +
@@ -114,7 +115,7 @@ function formatAttachment(
 
     case 'none':
       // If no main media, fall through to quoted post media
-      if (quote?.media.type === 'images') {
+      if (quote?.media.type === 'images' && quote.media.images[0]) {
         attachment.image_url = quote.media.images[0].url;
       } else if (quote?.media.type === 'video') {
         text =
@@ -130,7 +131,7 @@ function formatAttachment(
   }
 
   if (hasInlineLink) {
-    attachment.text = text;
+    if (text !== undefined) attachment.text = text;
   } else {
     const linkSuffix = `<${postUrl}|View on Bluesky>`;
     attachment.text = text ? `${text}\n\n${linkSuffix}` : linkSuffix;

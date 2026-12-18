@@ -4,9 +4,8 @@
  * This module handles greeting responses when users directly greet the bot.
  */
 
-import { Logger } from '../shared/logging/logger';
-import { Config } from '../shared/config/config';
-import { KVStore } from '../shared/storage/kv-store';
+import type { Logger } from '../shared/logging/logger';
+import type { Config } from '../shared/config/config';
 
 // Greeting words to detect
 const GREETING_PATTERNS = [

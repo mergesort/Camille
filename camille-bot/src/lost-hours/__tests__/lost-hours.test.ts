@@ -2,10 +2,9 @@
  * Lost Hours Tests
  */
 
-import { describe, test, expect, jest, beforeEach } from '@jest/globals';
 import { processLostHoursMessage } from '../lost-hours';
-import { Logger } from '../../shared/logging/logger';
-import { Config } from '../../shared/config/config';
+import type { Logger } from '../../shared/logging/logger';
+import type { Config } from '../../shared/config/config';
 import * as messaging from '../../shared/slack/messaging';
 
 // Mock the messaging module but keep the real MissingScopeError
@@ -400,9 +399,10 @@ describe('Lost Hours Processing', () => {
     expect(mockedUpdateSlackChannelDescription).toHaveBeenCalledTimes(1);
 
     // Verify both are called with the same content
-    const topicCall = mockedUpdateSlackChannelTopic.mock.calls[0][0];
-    const descriptionCall = mockedUpdateSlackChannelDescription.mock.calls[0][0];
-    expect(topicCall.topic).toBe(descriptionCall.purpose);
+    const topicCall = mockedUpdateSlackChannelTopic.mock.calls[0]?.[0];
+    const descriptionCall = mockedUpdateSlackChannelDescription.mock.calls[0]?.[0];
+    expect(topicCall?.topic).toEqual(expect.any(String));
+    expect(topicCall?.topic).toBe(descriptionCall?.purpose);
   });
 
   test('should cross-post context message to #lost-hours when posting from another channel', async () => {
@@ -437,7 +437,7 @@ describe('Lost Hours Processing', () => {
       }),
     );
     // Verify message format
-    const sentMessage = mockedSendSlackMessage.mock.calls[0][0].text;
+    const sentMessage = mockedSendSlackMessage.mock.calls[0]?.[0].text;
     expect(sentMessage).toContain(`<@${userId}>`);
     expect(sentMessage).toContain('lost');
     expect(sentMessage).toContain('3');
@@ -515,7 +515,7 @@ describe('Lost Hours Processing', () => {
 
     expect(result.status).toBe('success');
     expect(mockedSendSlackMessage).toHaveBeenCalledTimes(1);
-    const sentMessage = mockedSendSlackMessage.mock.calls[0][0].text;
+    const sentMessage = mockedSendSlackMessage.mock.calls[0]?.[0].text;
     expect(sentMessage).toContain('recovered');
     expect(sentMessage).toContain('2 hours');
     expect(sentMessage).toContain('found a simpler solution');
@@ -543,7 +543,7 @@ describe('Lost Hours Processing', () => {
 
     expect(result.status).toBe('success');
     expect(mockedSendSlackMessage).toHaveBeenCalledTimes(1);
-    const sentMessage = mockedSendSlackMessage.mock.calls[0][0].text;
+    const sentMessage = mockedSendSlackMessage.mock.calls[0]?.[0].text;
     expect(sentMessage).toContain('Spent way too long on this bug');
   });
 });

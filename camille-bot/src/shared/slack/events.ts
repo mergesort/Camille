@@ -4,9 +4,9 @@
  * Handles incoming Slack events and routes them to the appropriate feature modules
  */
 
-import { Logger } from '../logging/logger';
-import { Config } from '../config/config';
-import { KVStore } from '../storage/kv-store';
+import type { Logger } from '../logging/logger';
+import type { Config } from '../config/config';
+import type { KVStore } from '../storage/kv-store';
 import { verifySlackSignature } from './utils';
 import { processKarmaMessage } from '../../karma';
 import { processMessageLinks, processMessageDeletion } from '../../link-tracking';
@@ -21,7 +21,7 @@ import {
   sendSlackUnfurl,
 } from './messaging';
 import { isBlueskyUrl, fetchBlueskyPost, formatUnfurl } from '../../bluesky-unfurl';
-import { SlackLinkSharedEvent } from './types';
+import type { SlackLinkSharedEvent } from './types';
 
 export interface SlackEventHandlerOptions {
   logger: Logger;
@@ -34,7 +34,7 @@ export async function handleSlackEvent(
   options: SlackEventHandlerOptions,
   ctx?: ExecutionContext,
 ): Promise<Response> {
-  const { logger, config, storage } = options;
+  const { logger, config } = options;
 
   try {
     // Get headers for signature verification

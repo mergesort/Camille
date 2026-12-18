@@ -4,7 +4,7 @@
  * Handles persistence of link data with automatic expiration
  */
 
-import { KVStore, KVStoreOptions } from '../shared/storage/kv-store';
+import type { KVStore, KVStoreOptions } from '../shared/storage/kv-store';
 
 // Prefix for link keys in storage
 export const LINK_KEY_PREFIX = 'link:';
@@ -16,7 +16,7 @@ export interface LinkData {
   messageId: string;
   userId: string;
   timestamp: string; // ISO date string
-  thread_ts?: string; // Parent thread timestamp if message is in a thread
+  thread_ts?: string | undefined; // Parent thread timestamp if message is in a thread
 }
 
 // One week in seconds (for TTL)
@@ -67,7 +67,7 @@ export function normalizeUrl(url: string): string {
 
   // Handle URLs with pipe format from Slack (e.g., http://example.com|example.com)
   if (url.includes('|')) {
-    url = url.split('|')[0];
+    url = url.slice(0, url.indexOf('|'));
   }
 
   // Add protocol if not present for parsing purposes
@@ -120,7 +120,7 @@ export function normalizeUrl(url: string): string {
     const normalizedUrl = hostname + pathAndParams;
 
     return normalizedUrl;
-  } catch (error) {
+  } catch {
     // If URL parsing fails, try to clean it as best we can
     // Remove any trailing punctuation that might have been captured
     return url.replace(/[.,;:!?]$/, '');

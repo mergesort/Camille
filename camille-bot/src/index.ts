@@ -1,10 +1,8 @@
-import { Env, getConfig } from './shared/config/config';
+import type { Env } from './shared/config/config';
+import { getConfig } from './shared/config/config';
 import { CloudflareLogger } from './shared/logging/logger';
 import { CloudflareKVStore } from './shared/storage/kv-store';
 import { handleSlackEvent } from './shared/slack/events';
-
-// Create a logger for the main context
-const logger = new CloudflareLogger('camille-bot');
 
 // Define the main handler
 export default {

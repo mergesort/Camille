@@ -1,11 +1,6 @@
-import {
-  getUserKarma,
-  setUserKarma,
-  updateUserKarma,
-  getKarmaLeaderboard,
-  KarmaData,
-} from '../storage';
-import { KVStore } from '../../shared/storage/kv-store';
+import type { KarmaData } from '../storage';
+import { getUserKarma, setUserKarma, updateUserKarma, getKarmaLeaderboard } from '../storage';
+import type { KVStore } from '../../shared/storage/kv-store';
 
 describe('Karma Storage', () => {
   // Mock KVStore
@@ -132,12 +127,12 @@ describe('Karma Storage', () => {
       const result = await getKarmaLeaderboard(mockStorage);
 
       expect(result).toHaveLength(3);
-      expect(result[0].userId).toBe(USER_1);
-      expect(result[0].karma.points).toBe(42);
-      expect(result[1].userId).toBe(USER_2);
-      expect(result[1].karma.points).toBe(37);
-      expect(result[2].userId).toBe(USER_3);
-      expect(result[2].karma.points).toBe(21);
+      expect(result[0]?.userId).toBe(USER_1);
+      expect(result[0]?.karma.points).toBe(42);
+      expect(result[1]?.userId).toBe(USER_2);
+      expect(result[1]?.karma.points).toBe(37);
+      expect(result[2]?.userId).toBe(USER_3);
+      expect(result[2]?.karma.points).toBe(21);
     });
 
     test('should handle corrupted leaderboard data', async () => {
@@ -153,7 +148,7 @@ describe('Karma Storage', () => {
 
       // Should return fallback data
       expect(result).toHaveLength(3);
-      expect(result[0].karma.points).toBeGreaterThan(0);
+      expect(result[0]?.karma.points).toBeGreaterThan(0);
     });
 
     test('should handle empty leaderboard', async () => {
@@ -168,7 +163,7 @@ describe('Karma Storage', () => {
 
       // Should return fallback data
       expect(result).toHaveLength(3);
-      expect(result[0].karma.points).toBeGreaterThan(0);
+      expect(result[0]?.karma.points).toBeGreaterThan(0);
     });
 
     test('should respect the limit parameter', async () => {
@@ -195,8 +190,8 @@ describe('Karma Storage', () => {
       const result = await getKarmaLeaderboard(mockStorage, 2);
 
       expect(result).toHaveLength(2);
-      expect(result[0].userId).toBe(USER_1);
-      expect(result[1].userId).toBe(USER_2);
+      expect(result[0]?.userId).toBe(USER_1);
+      expect(result[1]?.userId).toBe(USER_2);
     });
   });
 });

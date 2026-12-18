@@ -4,8 +4,7 @@
  * Common functions for interacting with Slack
  */
 
-import { Config } from '../config/config';
-import { Logger } from '../logging/logger';
+import { Buffer } from 'node:buffer';
 import * as crypto from 'node:crypto';
 
 export interface SlackApiClient {
