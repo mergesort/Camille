@@ -35,3 +35,5 @@ The local setup guide points to `camille-bot/.dev.vars`. An isolated Git check c
 - [x] Assess concurrency. Separate keys keep concurrent link shares distinct. KV score and leaderboard writes still race, and two Slack topic writers can read the same starting total. Evaluate per-user and per-channel coordination in phase 6. Whole-event deduplication would suppress recovery of unrelated work.
 
 A frozen offline install and local Worker smoke test covered signed callbacks and challenges, changed bytes, missing headers, wrong workspace, malformed JSON and removed debug routes. The local gate passed 237 Jest tests, type checks, lint, formatting, generated binding checks, simulated releases and a dry run. No live Slack or production operation ran.
+
+Review caught a mixed greeting and link where the greeting short-circuited history. That regression failed before the fix. Greetings now run alongside independent features. The follow-up also covers pending acknowledgements, reply placement, log redaction, foreign challenges, expired KV list entries, duplicate leaderboard IDs and a complete disabled Bluesky event. All 244 tests and the full local check passed.

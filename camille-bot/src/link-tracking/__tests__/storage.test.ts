@@ -217,6 +217,19 @@ describe('Link Tracking Storage', () => {
       expect(get).not.toHaveBeenCalledWith(expect.stringMatching(/^link:/));
     });
 
+    test('skips expired shares still present in a listing', async () => {
+      const storage = createMemoryStore();
+      const url = 'https://example.com/page';
+      const first = linkData('111111111.111111', 'C12345');
+      const second = linkData('222222222.222222', 'C12345');
+      await storeLink(url, first, storage);
+      await storeLink(url, second, storage);
+      const get = storage.get;
+      storage.get = async <T>(key: string) =>
+        key === storage.entries[0]?.[0] ? null : get<T>(key);
+      await expect(getLinkData(url, storage)).resolves.toEqual(second);
+    });
+
     test('keeps an earlier legacy record as the canonical share', async () => {
       const legacy = linkData('111111111.111111', 'C12345');
       const storage = createMemoryStore();

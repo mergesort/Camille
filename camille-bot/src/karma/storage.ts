@@ -139,7 +139,11 @@ export async function getKarmaLeaderboard(
   if (leaderboard === null) return [];
   if (
     !Array.isArray(leaderboard) ||
-    leaderboard.some((entry) => typeof entry?.userId !== 'string' || !entry.userId)
+    leaderboard.length > LEADERBOARD_SIZE ||
+    leaderboard.some(
+      (entry) => typeof entry?.userId !== 'string' || !/^[A-Z0-9]+$/i.test(entry.userId),
+    ) ||
+    new Set(leaderboard.map((entry) => entry.userId)).size !== leaderboard.length
   ) {
     throw new Error('Invalid karma leaderboard');
   }

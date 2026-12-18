@@ -53,12 +53,14 @@ export async function handleSlackEvent(
   if (!record(body)) return new Response('Invalid envelope', { status: 400 });
 
   // Slack's initial URL challenge can arrive before the workspace is attached.
-  if (body['type'] === 'url_verification' && !('team_id' in body))
-    return challenge(body['challenge']);
-  if (!config.slackCommunityId || body['team_id'] !== config.slackCommunityId) {
+  const verification = body['type'] === 'url_verification';
+  if (
+    (!verification || 'team_id' in body) &&
+    (!config.slackCommunityId || body['team_id'] !== config.slackCommunityId)
+  ) {
     return new Response('Forbidden', { status: 403 });
   }
-  if (body['type'] === 'url_verification') return challenge(body['challenge']);
+  if (verification) return challenge(body['challenge']);
   const event = body['event'];
   if (body['type'] !== 'event_callback' || !record(event)) return new Response('Ignored');
 
@@ -193,20 +195,20 @@ async function dispatch(
       return;
     }
   }
-  if (features.greetings) {
-    const greeting = await attempt('Greeting failed', () =>
-      processGreeting(text, user, logger, config),
-    );
-    if (greeting?.isGreeting && greeting.shouldAddReaction)
-      await attempt('Wave failed', () =>
-        addSlackReaction({ channel, token, timestamp: ts, reaction: 'wave' }),
-      );
-    if (greeting?.response) {
-      await sendSlackMessage({ ...reply, text: greeting.response });
-      return;
-    }
-  }
   const tasks: Promise<unknown>[] = [];
+  if (features.greetings) {
+    tasks.push(
+      attempt('Greeting failed', async () => {
+        const greeting = await processGreeting(text, user, logger, config);
+        if (greeting.isGreeting && greeting.shouldAddReaction) {
+          await attempt('Wave failed', () =>
+            addSlackReaction({ channel, token, timestamp: ts, reaction: 'wave' }),
+          );
+        }
+        if (greeting.response) await sendSlackMessage({ ...reply, text: greeting.response });
+      }),
+    );
+  }
   if (features.cleanLinks || features.inclusiveLanguage)
     tasks.push(
       attempt('Failed to send auto-response', async () => {

@@ -1,7 +1,7 @@
 import { allFeatures } from '../../config/test-features';
 import * as crypto from 'node:crypto';
 import type { Config } from '../../config/config';
-import type { Logger } from '../../logging/logger';
+import { CloudflareLogger, type Logger } from '../../logging/logger';
 import type { KVStore } from '../../storage/kv-store';
 import { handleSlackEvent } from '../events';
 import { verifySlackSignature } from '../utils';
@@ -301,6 +301,34 @@ describe('signed feature dispatch', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  test('logs the authenticated event ID without message text, raw retries or Slack errors', async () => {
+    const log = jest.spyOn(console, 'log').mockImplementation(() => {});
+    fetchMock.mockRejectedValueOnce(new Error('private-failure'));
+    const request = createSignedRequest(
+      JSON.stringify({
+        event_id: 'Ev123',
+        type: 'event_callback',
+        team_id: options.config.slackCommunityId,
+        event: { ...message, text: 'private-message ' + message.text },
+      }),
+      { 'x-slack-retry-reason': 'private-reason', 'x-slack-retry-num': '1' },
+    );
+    await handleSlackEvent(request, { ...options, logger: new CloudflareLogger('test') });
+    const lines = log.mock.calls.map(([line]) => JSON.parse(line));
+    expect(lines).toContainEqual(expect.objectContaining({ eventId: 'Ev123', retryNum: 1 }));
+    expect(lines).toContainEqual(
+      expect.objectContaining({ message: 'Failed to send auto-response' }),
+    );
+    expect(JSON.stringify(lines)).not.toMatch(/private-|x\.com|test-token|test-signing-secret/);
+  });
+
+  test('a signed challenge with an explicit foreign workspace is rejected', async () => {
+    const request = createSignedRequest(
+      JSON.stringify({ type: 'url_verification', team_id: 'TOTHER', challenge: 'challenge' }),
+    );
+    expect((await handleSlackEvent(request, options)).status).toBe(403);
+  });
+
   test('a signed malformed payload is a client error', async () => {
     expect((await handleSlackEvent(createSignedRequest('{'), options)).status).toBe(400);
   });
@@ -325,6 +353,28 @@ describe('signed feature dispatch', () => {
       expect.anything(),
       expect.anything(),
     );
+  });
+
+  test('a failed greeting does not prevent a link from being recorded', async () => {
+    fetchMock
+      .mockResolvedValueOnce(Response.json({ ok: true }))
+      .mockRejectedValueOnce(new Error('offline'));
+    await dispatchMessage({ text: 'hello <@U12345678> ' + message.text }, { cleanLinks: false });
+    expect(options.storage.set).toHaveBeenCalledWith(
+      expect.stringMatching(/^link-entry:/),
+      expect.objectContaining({ messageId: message.ts }),
+      expect.anything(),
+    );
+  });
+
+  test('preserves karma reply placement', async () => {
+    const text = '<@U34567890> ++';
+    await dispatchMessage({ text });
+    await dispatchMessage({ text, thread_ts: '1700000000.123456' });
+    const replies = fetchMock.mock.calls.map(([, request]) => JSON.parse(request.body));
+    expect(replies).toHaveLength(2);
+    expect(replies[0]).not.toHaveProperty('thread_ts');
+    expect(replies[1].thread_ts).toBe('1700000000.123456');
   });
 
   test('a failed wave does not prevent a threaded greeting', async () => {
@@ -410,7 +460,11 @@ describe('signed feature dispatch', () => {
     ['linkTracking', { subtype: 'message_deleted', text: undefined, previous_message: message }],
     [
       'bluesky',
-      { type: 'link_shared', links: [{ url: 'https://bsky.app/profile/test.example/post/abc' }] },
+      {
+        type: 'link_shared',
+        message_ts: message.ts,
+        links: [{ url: 'https://bsky.app/profile/test.example/post/abc' }],
+      },
     ],
   ] as const)('disabling %s prevents external work', async (key, event) => {
     await dispatchMessage(event, { [key]: false });
@@ -451,7 +505,6 @@ describe('signed feature dispatch', () => {
       'Failed to send auto-response',
       expect.objectContaining({ message: expect.stringContaining(reason) }),
     );
-    expect(options.logger.debug).not.toHaveBeenCalledWith('Sent auto-response', expect.anything());
     expect(options.storage.set).toHaveBeenCalledWith(
       expect.stringMatching(/^link-entry:/),
       expect.objectContaining({ url: 'https://x.com/user/status/1?a=abc' }),

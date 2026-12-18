@@ -24,8 +24,16 @@ export interface LinkData {
 // One week in seconds (for TTL)
 const ONE_WEEK_IN_SECONDS = 7 * 24 * 60 * 60;
 const LINK_ENTRY_PAGE_SIZE = 1000;
+const MAX_KV_KEY_BYTES = 512;
+
 const DELETION_SUFFIX = ':0-deleted';
 const SHARE_SUFFIX = ':1-share';
+
+// Long URLs could never have been stored under their full legacy key.
+function legacyKeyFor(normalizedUrl: string) {
+  const key = LINK_KEY_PREFIX + normalizedUrl;
+  return new TextEncoder().encode(key).length <= MAX_KV_KEY_BYTES ? key : null;
+}
 
 /**
  * Store one immutable record per Slack message. Retries reuse the same key, while
@@ -90,8 +98,8 @@ export async function recordLinkDeletion(
   });
 
   // Record the marker even if reading or removing a legacy record fails.
-  const legacyKey = LINK_KEY_PREFIX + normalizedUrl;
-  if (new TextEncoder().encode(legacyKey).length > 512) return;
+  const legacyKey = legacyKeyFor(normalizedUrl);
+  if (!legacyKey) return;
   const legacyLink = await storage.get<LinkData>(legacyKey);
   if (legacyLink?.channelId === channelId && legacyLink.messageId === messageId) {
     await storage.delete(legacyKey);
@@ -102,8 +110,8 @@ async function getActiveLegacyLink(
   normalizedUrl: string,
   storage: KVStore,
 ): Promise<LinkData | null> {
-  const legacyKey = LINK_KEY_PREFIX + normalizedUrl;
-  if (new TextEncoder().encode(legacyKey).length > 512) return null;
+  const legacyKey = legacyKeyFor(normalizedUrl);
+  if (!legacyKey) return null;
   const legacyLink = await storage.get<LinkData>(legacyKey);
   if (!legacyLink) {
     return null;

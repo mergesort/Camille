@@ -136,13 +136,16 @@ describe('Karma Storage', () => {
       expect(result[2]?.karma.points).toBe(21);
     });
 
-    test.each([{ corrupted: true }, [null], [{}]])(
-      'rejects malformed leaderboard %j',
-      async (value) => {
-        mockStorage.get.mockResolvedValueOnce(value);
-        await expect(getKarmaLeaderboard(mockStorage)).rejects.toThrow('Invalid karma leaderboard');
-      },
-    );
+    test.each([
+      { corrupted: true },
+      [null],
+      [{}],
+      [{ userId: 'bad id' }],
+      [{ userId: USER_1 }, { userId: USER_1 }],
+    ])('rejects malformed leaderboard %j', async (value) => {
+      mockStorage.get.mockResolvedValueOnce(value);
+      await expect(getKarmaLeaderboard(mockStorage)).rejects.toThrow('Invalid karma leaderboard');
+    });
 
     test('rejects a corrupt stored score', async () => {
       mockStorage.get
