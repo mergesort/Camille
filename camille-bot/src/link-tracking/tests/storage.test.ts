@@ -26,139 +26,31 @@ describe('Link Tracking Storage', () => {
       );
     });
 
-    test('should handle URLs with protocols', () => {
-      expect(normalizeUrl('https://www.google.com')).toBe('google.com');
-      expect(normalizeUrl('http://www.google.com')).toBe('google.com');
-    });
-
-    test('should handle URLs without protocols', () => {
-      expect(normalizeUrl('google.com')).toBe('google.com');
-      expect(normalizeUrl('www.google.com')).toBe('google.com');
-    });
-
-    test('should handle URLs with trailing slashes', () => {
-      expect(normalizeUrl('https://www.google.com/')).toBe('google.com');
-      expect(normalizeUrl('google.com/')).toBe('google.com');
-    });
-
-    test('should remove Slack formatting', () => {
-      expect(normalizeUrl('<https://www.google.com>')).toBe('google.com');
-      expect(normalizeUrl('<google.com>')).toBe('google.com');
-    });
-
-    test('should handle Slack pipe format', () => {
-      expect(normalizeUrl('https://google.com|google.com')).toBe('google.com');
-      expect(normalizeUrl('<http://google.com|google.com>')).toBe('google.com');
-    });
-
-    test('should remove tracking parameters', () => {
-      expect(normalizeUrl('https://google.com?utm_source=twitter')).toBe('google.com');
-      expect(normalizeUrl('https://google.com?utm_source=twitter&q=test')).toBe(
-        'google.com?q=test',
-      );
-    });
-
-    test('should preserve paths and valid parameters', () => {
-      expect(normalizeUrl('https://google.com/search?q=test')).toBe('google.com/search?q=test');
-      expect(normalizeUrl('www.example.com/path/to/page.html')).toBe(
-        'example.com/path/to/page.html',
-      );
-    });
-
-    test('should handle subdomains', () => {
-      expect(normalizeUrl('https://mail.google.com')).toBe('mail.google.com');
-      expect(normalizeUrl('mail.google.com')).toBe('mail.google.com');
-    });
-
-    test('should normalize variations to the same URL', () => {
-      // Various ways to format the same URL
-      const variations = [
-        'https://example.com',
-        'http://example.com',
-        'http://www.example.com',
-        'https://www.example.com',
-        'example.com',
-        'www.example.com',
-        'example.com/',
-      ];
-
-      // All variations should normalize to the same URL
-      const normalized = variations.map((url) => normalizeUrl(url));
-
-      // Check that all normalized URLs are the same
-      const expectedNormalized = 'example.com';
-      normalized.forEach((url) => {
-        expect(url).toBe(expectedNormalized);
-      });
-    });
-
-    test('should normalize http and https to the same URL (always https)', () => {
-      const httpUrl = 'http://example.com/page';
-      const httpsUrl = 'https://example.com/page';
-
-      expect(normalizeUrl(httpUrl)).toBe(normalizeUrl(httpsUrl));
-      expect(normalizeUrl(httpUrl)).toBe('example.com/page');
-      expect(normalizeUrl(httpsUrl)).toBe('example.com/page');
-    });
-
-    test('should normalize URLs with and without protocol', () => {
-      // Various forms of the same URL with different protocols or no protocol
-      const urls = [
-        'http://example.com',
-        'https://example.com',
-        'example.com',
-        'http://www.example.com',
-        'https://www.example.com',
-        'www.example.com',
-      ];
-
-      // All should normalize to the same value
-      const expected = 'example.com';
-
-      // Check that all normalize to the same value
-      const normalizedUrls = urls.map((url) => normalizeUrl(url));
-      normalizedUrls.forEach((normalized) => {
-        expect(normalized).toBe(expected);
-      });
-    });
-
-    test('should handle trailing slashes consistently', () => {
-      // Various forms of the same URL with and without trailing slashes
-      const urls = [
-        'example.com/',
-        'example.com',
-        'http://example.com/',
-        'https://example.com/',
-        'http://www.example.com/',
-        'www.example.com/',
-      ];
-
-      // All should normalize to the same value without trailing slash
-      const expected = 'example.com';
-
-      // Check that all normalize to the same value
-      const normalizedUrls = urls.map((url) => normalizeUrl(url));
-      normalizedUrls.forEach((normalized) => {
-        expect(normalized).toBe(expected);
-      });
-    });
-
-    test('should preserve paths and parameters while normalizing protocol and www', () => {
-      const urls = [
-        'http://example.com/path/to/page?param=value',
-        'https://example.com/path/to/page?param=value',
-        'http://www.example.com/path/to/page?param=value',
-        'https://www.example.com/path/to/page?param=value',
-      ];
-
-      // All should normalize to the same value
-      const expected = 'example.com/path/to/page?param=value';
-
-      // Check that all normalize to the same value
-      const normalizedUrls = urls.map((url) => normalizeUrl(url));
-      normalizedUrls.forEach((normalized) => {
-        expect(normalized).toBe(expected);
-      });
+    test.each([
+      ['<https://www.example.com/|Home>', 'example.com'],
+      ['http://example.com', 'example.com'],
+      ['https://www.example.com:443/docs', 'example.com/docs'],
+      ['https://youtu.be:8443/abc?si=abc', 'youtu.be:8443/abc?si=abc'],
+      ['www.example.com/docs?utm_source=x&q=a#part', 'example.com/docs?q=a'],
+      [
+        'https://mail.example.com/search?s=a&t=2&si=keep',
+        'mail.example.com/search?s=a&t=2&si=keep',
+      ],
+      ['https://x.com/u/status/1?a=abc&s=46&t=xyz', 'x.com/u/status/1'],
+      [
+        'https://x.com/i/redirect?s=46&t=xyz&utm_source=x',
+        'x.com/i/redirect?s=46&t=xyz&utm_source=x',
+      ],
+      ['<https://youtu.be/abc?si=xyz&amp;t=45|Watch>', 'youtu.be/abc?t=45'],
+      ['https://www.instagram.com/p/abc/?igsh=x&img_index=2', 'instagram.com/p/abc/?img_index=2'],
+      [
+        'https://youtube.com/watch?v=x&list=a%20b&flag&list=c&%73i=abc&FBCLID=xx',
+        'youtube.com/watch?v=x&list=a%20b&flag&list=c',
+      ],
+      ['https://youtu.be/abc?%ZZ=x&si=abc', 'youtu.be/abc?%ZZ=x&si=abc'],
+      ['https://youtu.be.example.org/abc?si=abc', 'youtu.be.example.org/abc?si=abc'],
+    ])('uses the destination of %s for history', (input, expected) => {
+      expect(normalizeUrl(input)).toBe(expected);
     });
   });
 
@@ -249,6 +141,16 @@ describe('Link Tracking Storage', () => {
       await recordLinkDeletion(url, share.channelId, share.messageId, storage);
       await expect(getLinkData(url, storage)).resolves.toBeNull();
       for (const [key] of storage.entries) expect(key.length).toBeLessThanOrEqual(512);
+    });
+
+    test('skips a stored share whose timestamp used to be dropped from the key', async () => {
+      const storage = createMemoryStore();
+      const url = 'https://youtu.be/abc';
+      const old = { ...linkData('111111111.111111', 'C12345'), url: url + '?t=45' };
+      const current = { ...linkData('111111112.222222', 'C67890'), url };
+      await storeLink(url, old, storage);
+      await storeLink(url, current, storage);
+      await expect(getLinkData(url, storage)).resolves.toEqual(current);
     });
 
     test('skips expired shares still present in a listing', async () => {

@@ -9,8 +9,21 @@ Work through one phase per pull request. Verify each milestone locally, record t
 - [x] 3. Behavioral correctness. Reconcile Slack authentication, acknowledgement, retries, immutable link records, real leaderboard results, community flags, partial writes and independent feature failures.
 - [x] 4. Testing. Preserve suite discovery and behavior through the Vitest migration. Audit test cases and fixtures, add Worker integration tests and check parser properties.
 - [x] 5. Architecture. Split `shared/slack/events.ts` into request handling, authentication, event routing and message coordination. Move Bluesky unfurl orchestration to `bluesky-unfurl/` and keep Slack transport centralized within one Worker.
-- [ ] 6. Operations. Review storage consistency, safe native Cloudflare diagnostics and community onboarding.
-- [ ] 7. Final review. Audit correctness, test quality, complexity, performance and clean installation.
+- [x] 6. Link tracking. Use the cleanup rules from [#16](https://github.com/mergesort/Camille/pull/16) when deciding whether two shares point to the same destination.
+- [ ] 7. Operations. Review storage consistency, safe native Cloudflare diagnostics and community onboarding.
+- [ ] 8. Final review. Audit correctness, test quality, complexity, performance and clean installation.
+
+## Phase 6 — Align link history with clean links
+
+PR #16 cleaned threaded replies. History used to keep YouTube’s `si` and drop `t`. The reply and the history lookup now both keep the timestamp and drop the share ID.
+
+- [x] 6.1. Reproduce missed matches and false matches. Eleven cases failed on main before the fix.
+- [x] 6.2. Share query rules under `shared/links/`. Preserve the original target, X redirects, generic campaign filtering and Slack-only history selection.
+- [x] 6.3. Use the same identity for duplicate detection, context, retries and deletions. Skip unexpired shares that no longer match the destination. A separate regression caught an old timestamped share matching a video’s starting URL.
+- [x] 6.4. Exercise all four combinations of `cleanLinks` and `linkTracking`, failed notifications and allowlist exceptions.
+- [x] 6.5. Update operator guidance and review the code and tests. After merging main at ed411d4, two new cases reproduced a collision between links on different ports. History now keeps nonstandard ports and treats explicit default ports like omitted ones. The local gate passed 354 tests across 15 files and a Worker dry run. Tests detected nine deliberate regressions in an isolated copy. All 351 unit tests passed after restoring the source.
+
+The last manual workflow runs visible during review used 9e8f31b, before the message-specific hashes landed. No migration or live KV access is required. For deployments already running the earlier hashes, changed keys start fresh and the old records expire within a week. Check hosted CI on the PR before merging.
 
 ## Decisions and evidence
 
@@ -32,7 +45,7 @@ The local setup guide points to `camille-bot/.dev.vars`. An isolated Git check c
 - [x] Centralize Slack calls, gate features and help together, and isolate independent failures.
 - [x] Distinguish rejected, uncertain and partially completed lost-hours writes.
 - [x] Read real leaderboard scores and start link history fresh with immutable message-specific records.
-- [x] Assess concurrency. Separate keys keep concurrent link shares distinct. KV score and leaderboard writes still race, and two Slack topic writers can read the same starting total. Evaluate per-user and per-channel coordination in phase 6. Whole-event deduplication would suppress recovery of unrelated work.
+- [x] Assess concurrency. Separate keys keep concurrent link shares distinct. KV score and leaderboard writes still race, and two Slack topic writers can read the same starting total. Evaluate per-user and per-channel coordination in phase 7. Whole-event deduplication would suppress recovery of unrelated work.
 
 A frozen offline install and local Worker smoke test covered signed callbacks and challenges, changed bytes, missing headers, wrong workspace, malformed JSON and removed debug routes. The local gate passed 237 Jest tests, type checks, lint, formatting, generated binding checks, simulated releases and a dry run. No live Slack or production operation ran.
 

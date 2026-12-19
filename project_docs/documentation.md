@@ -114,6 +114,10 @@ She keeps the original site, the path, and other parameters.
 For example, `https://youtu.be/abc?si=xyz&t=45` becomes `https://youtu.be/abc?t=45`.
 The video still starts at 45 seconds.
 
+Link history uses the same rules even when `cleanLinks` is off. Sharing either version of that link points to the same discussion. A link to the same video at `t=90` starts a separate history. Links to different nonstandard ports also stay separate. Camille keeps the original Slack target in the share record and only tracks links Slack wraps in angle brackets.
+
+On other sites, history still ignores `utm_source`, `utm_medium`, `utm_campaign`, `utm_term`, `utm_content` and `utm_id`. It keeps short parameters like `s` and `t` because they can identify a search or a playback time. Camille leaves X redirect queries intact.
+
 ### Help System
 Provides command guidance to users:
 
@@ -147,7 +151,7 @@ Camille verifies the signature over the original bytes before parsing JSON. A mi
 
 Camille acknowledges callbacks while the Worker finishes processing them with `waitUntil`. A failed Slack notification doesn’t cancel unrelated writes. Cloudflare samples 10% of requests. For a sampled callback, follow the Slack event ID from acknowledgement through feature decisions, completed Slack sends and background processing time. Link logs identify links by position within the message and report deletion counts. They omit message text, URLs and raw error details. The old diagnostic routes are gone.
 
-Shares and deletions have separate message-specific `link:<url-hash>:` keys. A share expires one week after the Slack message was posted, even if a retry writes it later. Deletion markers last a week from deletion. History starts fresh when this version is deployed. Camille ignores old `link:<normalized-url>` records and leaves them to expire within a week of their last write. When Slack marks a retry, Camille can finish recording the link without posting another context reply. KV is eventually consistent, so another Worker may briefly see an older result.
+Shares and deletions have separate message-specific `link:<url-hash>:` keys. A share expires one week after the Slack message was posted, even if a retry writes it later. Deletion markers last a week from deletion. When comparison rules change, a link whose hash changes starts fresh. Camille skips stored links that no longer match and leaves them to expire. No cleanup job is needed. Camille ignores old `link:<normalized-url>` records and leaves them to expire within a week of their last write. When Slack marks a retry, Camille can finish recording the link without posting another context reply. KV is eventually consistent, so another Worker may briefly see an older result.
 
 Karma ignores malformed amounts like `+= 1.2.3`. It drops the fractional part of a valid amount and caps each change at 10 points. The karma leaderboard uses stored scores. An empty leaderboard and a storage failure produce different replies. Karma totals and lost-hours updates still use read-modify-write operations. Concurrent increments can overwrite one another and repeated events can count twice.
 

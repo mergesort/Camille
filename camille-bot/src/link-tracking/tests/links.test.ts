@@ -101,6 +101,37 @@ describe('Link Tracking', () => {
     };
     const reshare = { ...original, ts: '123456789.123456', user: 'U12345' };
 
+    test('tracked and cleaned variants share a single record and deletion marker', async () => {
+      const storage = createMemoryStore();
+      const tracked = '<https://youtu.be/abc?si=abc&amp;t=45|Watch>';
+      const clean = '<https://youtu.be/abc?t=45>';
+      await processMessageLinks({ ...original, text: tracked + ' ' + clean }, storage, mockLogger);
+      await processMessageLinks({ ...original, text: tracked }, storage, mockLogger);
+      expect(storage.entries).toHaveLength(1);
+      await processMessageDeletion({ ...original, text: tracked }, storage, mockLogger);
+      await processMessageLinks({ ...original, text: tracked }, storage, mockLogger);
+      expect(storage.entries).toHaveLength(2);
+      const result = await processMessageLinks({ ...reshare, text: tracked }, storage, mockLogger);
+      expect(result.response).toBeUndefined();
+    });
+
+    test.each([
+      ['youtu.be/abc?t=45', 'youtu.be/abc?t=46'],
+      ['example.com:8443/docs', 'example.com/docs'],
+      ['example.com/search?s=foo', 'example.com/search?s=bar'],
+      ['instagram.com/p/post?igsh=abc&img_index=1', 'instagram.com/p/post?igsh=abc&img_index=2'],
+    ])('keeps distinct destinations separate for %s and %s', async (a, b) => {
+      const storage = createMemoryStore();
+      await processMessageLinks({ ...original, text: '<https://' + a + '>' }, storage, mockLogger);
+      const result = await processMessageLinks(
+        { ...reshare, text: '<https://' + b + '>' },
+        storage,
+        mockLogger,
+      );
+      expect(result.response).toBeUndefined();
+      expect(storage.entries).toHaveLength(2);
+    });
+
     test('keeps the entire Slack target distinct from a shorter URL', async () => {
       const storage = createMemoryStore();
       const url = "https://example.org/docs/it's-here";

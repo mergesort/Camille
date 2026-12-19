@@ -497,6 +497,38 @@ describe('signed feature dispatch', () => {
     expect(fetchMock.mock.calls[0]?.[0]).toMatch(/^https:\/\/public\.api\.bsky\.app\//);
   });
 
+  test.each([true, false])('finds a prior clean share with cleanLinks=%s', async (cleanLinks) => {
+    const handler = {
+      ...options,
+      storage: createMemoryStore(),
+      config: { ...options.config, features: { ...allFeatures, cleanLinks } },
+    };
+    const first = { ...message, text: '<https://youtu.be/abc?t=45>' };
+    await handleSlackEvent(signedEvent(first), handler);
+    expect(fetchMock).not.toHaveBeenCalled();
+    await handleSlackEvent(
+      signedEvent({
+        ...message,
+        ts: '1712345679.000001',
+        text: '<https://youtu.be/abc?si=x&amp;t=45|Watch>',
+      }),
+      handler,
+    );
+    const replies = fetchMock.mock.calls.map(([, init]) => JSON.parse(init.body).text);
+    expect(replies).toContainEqual(expect.stringContaining('p1712345678123456'));
+    expect(replies).toHaveLength(cleanLinks ? 2 : 1);
+    if (cleanLinks)
+      expect(replies).toContainEqual(expect.stringContaining('<https://youtu.be/abc?t=45>'));
+  });
+
+  test('skips both Slack and KV when link features are off', async () => {
+    await dispatchMessage({}, { cleanLinks: false, linkTracking: false });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(options.storage.list).not.toHaveBeenCalled();
+    expect(options.storage.get).not.toHaveBeenCalled();
+    expect(options.storage.set).not.toHaveBeenCalled();
+  });
+
   test('cleans links without recording history or sending language guidance', async () => {
     await dispatchMessage(
       { text: 'Hey guys, ' + message.text },

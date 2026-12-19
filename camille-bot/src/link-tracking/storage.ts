@@ -5,6 +5,7 @@
  */
 
 import { createHash } from 'node:crypto';
+import { removeTrackingParameters } from '../shared/links/tracking-parameters';
 import { parseWebUrl } from '../shared/links/url-utils';
 import type { KVStore } from '../shared/storage/kv-store';
 
@@ -80,7 +81,8 @@ export async function recordLinkDeletion(
 
 // The key order puts the earliest message first and its deletion marker before its share.
 export async function getLinkData(url: string, storage: KVStore): Promise<LinkData | null> {
-  const prefix = linkEntryPrefix(normalizeUrl(url));
+  const normalizedUrl = normalizeUrl(url);
+  const prefix = linkEntryPrefix(normalizedUrl);
   const deletedEntries = new Set<string>();
   let cursor: string | undefined;
 
@@ -101,7 +103,9 @@ export async function getLinkData(url: string, storage: KVStore): Promise<LinkDa
         const entry = key.slice(0, -SHARE_SUFFIX.length);
         if (!deletedEntries.has(entry)) {
           const share = await storage.get<LinkData>(key);
-          if (share) return share;
+          // Older hashes could group unrelated search terms or playback times.
+          if (typeof share?.url === 'string' && normalizeUrl(share.url) === normalizedUrl)
+            return share;
         }
       }
     }
@@ -144,28 +148,11 @@ function sortableMessageId(messageId: string): string {
  */
 export function normalizeUrl(url: string): string {
   const target = url.replace(/[<>]/g, '').trim().split('|', 1)[0] ?? '';
-  const parsedUrl = parseWebUrl(target);
+  const parsedUrl = parseWebUrl(target.replaceAll('&amp;', '&'));
   if (!parsedUrl) return target.replace(/[.,;:!?]$/, '');
-  // Remove tracking parameters
-  const paramsToRemove = [
-    'utm_source',
-    'utm_medium',
-    'utm_campaign',
-    'utm_term',
-    'utm_content',
-    'utm_id',
-    's',
-    't',
-  ];
-
-  const params = parsedUrl.searchParams;
-  paramsToRemove.forEach((param) => {
-    if (params.has(param)) {
-      params.delete(param);
-    }
-  });
+  removeTrackingParameters(parsedUrl, 'history');
 
   // Keep existing KV identities independent of scheme, www, fragments and a root slash.
-  const hostname = parsedUrl.hostname.replace(/^www\./, '');
-  return hostname + (parsedUrl.pathname === '/' ? '' : parsedUrl.pathname) + parsedUrl.search;
+  const host = parsedUrl.host.replace(/^www\./, '');
+  return host + (parsedUrl.pathname === '/' ? '' : parsedUrl.pathname) + parsedUrl.search;
 }
