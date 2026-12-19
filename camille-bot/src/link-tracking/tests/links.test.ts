@@ -4,6 +4,8 @@ import { processMessageLinks, processMessageDeletion } from '../links';
 import { createMockStore } from '../../shared/storage/tests/mock-store';
 import type { Logger } from '../../shared/logging/logger';
 
+const liveSource = { readSource: async (share: { url: string }) => '<' + share.url + '>' };
+
 let mockKVStore: ReturnType<typeof createMockStore>;
 
 // Mock Logger
@@ -35,9 +37,9 @@ describe('Link Tracking', () => {
         };
         mockKVStore.list.mockRejectedValue(new Error('history unavailable'));
         mockKVStore.get.mockImplementation(async (key: string) =>
-          deleted && key.endsWith(':0-deleted') ? true : null,
+          deleted && key.startsWith('link:deleted:') ? true : null,
         );
-        const result = await processMessageLinks(message, mockKVStore, mockLogger);
+        const result = await processMessageLinks(message, mockKVStore, mockLogger, liveSource);
         expect(result.response).toBeUndefined();
         expect(mockKVStore.set).toHaveBeenCalledTimes(writes);
       },
@@ -45,7 +47,7 @@ describe('Link Tracking', () => {
 
     test('skips the share when its deletion status is unavailable', async () => {
       mockKVStore.get.mockImplementation(async (key: string) => {
-        if (key.endsWith(':0-deleted')) throw new Error('marker unavailable');
+        if (key.startsWith('link:deleted:')) throw new Error('marker unavailable');
         return null;
       });
       const result = await processMessageLinks(
@@ -55,6 +57,7 @@ describe('Link Tracking', () => {
         },
         mockKVStore,
         mockLogger,
+        liveSource,
       );
       expect(result.response).toBeUndefined();
       expect(mockKVStore.set).not.toHaveBeenCalled();
@@ -68,7 +71,7 @@ describe('Link Tracking', () => {
         ...sender,
       };
 
-      const result = await processMessageLinks(message, mockKVStore, mockLogger);
+      const result = await processMessageLinks(message, mockKVStore, mockLogger, liveSource);
 
       expect(result.linksFound).toHaveLength(2);
       expect(result.linksFound).toContain('https://example.com/docs');
@@ -87,6 +90,7 @@ describe('Link Tracking', () => {
         },
         mockKVStore,
         mockLogger,
+        liveSource,
       );
 
       expect(result.linksFound).toHaveLength(2);
@@ -105,13 +109,23 @@ describe('Link Tracking', () => {
       const storage = createMemoryStore();
       const tracked = '<https://youtu.be/abc?si=abc&amp;t=45|Watch>';
       const clean = '<https://youtu.be/abc?t=45>';
-      await processMessageLinks({ ...original, text: tracked + ' ' + clean }, storage, mockLogger);
-      await processMessageLinks({ ...original, text: tracked }, storage, mockLogger);
+      await processMessageLinks(
+        { ...original, text: tracked + ' ' + clean },
+        storage,
+        mockLogger,
+        liveSource,
+      );
+      await processMessageLinks({ ...original, text: tracked }, storage, mockLogger, liveSource);
       expect(storage.entries).toHaveLength(1);
-      await processMessageDeletion({ ...original, text: tracked }, storage, mockLogger);
-      await processMessageLinks({ ...original, text: tracked }, storage, mockLogger);
+      await processMessageDeletion(original, storage, mockLogger);
+      await processMessageLinks({ ...original, text: tracked }, storage, mockLogger, liveSource);
       expect(storage.entries).toHaveLength(2);
-      const result = await processMessageLinks({ ...reshare, text: tracked }, storage, mockLogger);
+      const result = await processMessageLinks(
+        { ...reshare, text: tracked },
+        storage,
+        mockLogger,
+        liveSource,
+      );
       expect(result.response).toBeUndefined();
     });
 
@@ -122,11 +136,17 @@ describe('Link Tracking', () => {
       ['instagram.com/p/post?igsh=abc&img_index=1', 'instagram.com/p/post?igsh=abc&img_index=2'],
     ])('keeps distinct destinations separate for %s and %s', async (a, b) => {
       const storage = createMemoryStore();
-      await processMessageLinks({ ...original, text: '<https://' + a + '>' }, storage, mockLogger);
+      await processMessageLinks(
+        { ...original, text: '<https://' + a + '>' },
+        storage,
+        mockLogger,
+        liveSource,
+      );
       const result = await processMessageLinks(
         { ...reshare, text: '<https://' + b + '>' },
         storage,
         mockLogger,
+        liveSource,
       );
       expect(result.response).toBeUndefined();
       expect(storage.entries).toHaveLength(2);
@@ -139,28 +159,31 @@ describe('Link Tracking', () => {
         { ...original, text: `<${url}|Read>` },
         storage,
         mockLogger,
+        liveSource,
       );
       expect(first.linksFound).toEqual([url]);
       const shorter = await processMessageLinks(
         { ...reshare, text: '<https://example.org/docs/it>' },
         storage,
         mockLogger,
+        liveSource,
       );
       expect(shorter.response).toBeUndefined();
     });
 
     test('a repeated delivery does not write or reply twice', async () => {
       const storage = createMemoryStore();
-      await processMessageLinks(original, storage, mockLogger);
-      const retry = await processMessageLinks(original, storage, mockLogger);
+      await processMessageLinks(original, storage, mockLogger, liveSource);
+      const retry = await processMessageLinks(original, storage, mockLogger, liveSource);
       expect(retry.response).toBeUndefined();
       expect(storage.entries).toHaveLength(1);
     });
 
     test('a Slack retry records a missing share without sending context', async () => {
       const storage = createMemoryStore();
-      await processMessageLinks(original, storage, mockLogger);
+      await processMessageLinks(original, storage, mockLogger, liveSource);
       const result = await processMessageLinks(reshare, storage, mockLogger, {
+        ...liveSource,
         suppressContextResponse: true,
       });
       expect(result.response).toBeUndefined();
@@ -169,19 +192,34 @@ describe('Link Tracking', () => {
 
     test('concurrent deliveries produce one context reply and one new share', async () => {
       const storage = createMemoryStore();
-      await processMessageLinks(original, storage, mockLogger);
+      await processMessageLinks(original, storage, mockLogger, liveSource);
       const results = await Promise.all([
-        processMessageLinks(reshare, storage, mockLogger),
-        processMessageLinks(reshare, storage, mockLogger),
+        processMessageLinks(reshare, storage, mockLogger, liveSource),
+        processMessageLinks(reshare, storage, mockLogger, liveSource),
       ]);
       expect(results.filter((result) => result.response)).toHaveLength(1);
       expect(storage.entries).toHaveLength(2);
     });
 
+    test('bounds Slack reads when many old shares no longer contain the link', async () => {
+      const storage = createMemoryStore();
+      const readSource = vi.fn(async () => 'edited');
+      for (let i = 0; i < 5; i++) {
+        await processMessageLinks({ ...original, channel: 'C' + i }, storage, mockLogger, {
+          readSource,
+          suppressContextResponse: true,
+        });
+      }
+      const result = await processMessageLinks(reshare, storage, mockLogger, { readSource });
+      expect(readSource).toHaveBeenCalledTimes(3);
+      expect(result.response).toBeUndefined();
+      expect(storage.entries).toHaveLength(6);
+    });
+
     test('a late delivery cannot recreate a deleted share', async () => {
       const storage = createMemoryStore();
       await processMessageDeletion(original, storage, mockLogger);
-      const result = await processMessageLinks(original, storage, mockLogger);
+      const result = await processMessageLinks(original, storage, mockLogger, liveSource);
       expect(result.response).toBeUndefined();
       expect(storage.entries).toHaveLength(1);
     });
@@ -192,8 +230,8 @@ describe('Link Tracking', () => {
       ['a URL variant', { ...reshare, text: '<http://www.example-site.com/article>' }],
     ] as const)('links to the original discussion for a reshare by %s', async (_, message) => {
       const storage = createMemoryStore();
-      await processMessageLinks(original, storage, mockLogger);
-      const result = await processMessageLinks(message, storage, mockLogger);
+      await processMessageLinks(original, storage, mockLogger, liveSource);
+      const result = await processMessageLinks(message, storage, mockLogger, liveSource);
       expect(result.linksFound).toHaveLength(1);
       expect(result.response).toContain(
         '<https://slack.com/archives/C12345/p123456788111111|this message> in this channel',
@@ -210,8 +248,14 @@ describe('Link Tracking', () => {
         { ...original, thread_ts: '123456780.000000' },
         storage,
         mockLogger,
+        liveSource,
       );
-      const result = await processMessageLinks({ ...reshare, channel }, storage, mockLogger);
+      const result = await processMessageLinks(
+        { ...reshare, channel },
+        storage,
+        mockLogger,
+        liveSource,
+      );
       expect(result.response).toBe(
         ':camille-hi-there: That link is also being discussed in <https://slack.com/archives/C12345/p123456788111111?thread_ts=123456780.000000&cid=C12345|this message> in ' +
           location,
@@ -221,8 +265,13 @@ describe('Link Tracking', () => {
     test('credits the original sharer in the same thread', async () => {
       const storage = createMemoryStore();
       const thread_ts = '123456780.000000';
-      await processMessageLinks({ ...original, thread_ts }, storage, mockLogger);
-      const result = await processMessageLinks({ ...reshare, thread_ts }, storage, mockLogger);
+      await processMessageLinks({ ...original, thread_ts }, storage, mockLogger, liveSource);
+      const result = await processMessageLinks(
+        { ...reshare, thread_ts },
+        storage,
+        mockLogger,
+        liveSource,
+      );
       expect(result.response).toContain('previously shared in this thread by <@U54321>');
     });
 
@@ -231,8 +280,13 @@ describe('Link Tracking', () => {
       async (path) => {
         const storage = createMemoryStore();
         const text = '<https://' + path + '>';
-        await processMessageLinks({ ...original, text }, storage, mockLogger);
-        const result = await processMessageLinks({ ...reshare, text }, storage, mockLogger);
+        await processMessageLinks({ ...original, text }, storage, mockLogger, liveSource);
+        const result = await processMessageLinks(
+          { ...reshare, text },
+          storage,
+          mockLogger,
+          liveSource,
+        );
         expect(result.response).toContain('123456788111111');
       },
     );
@@ -243,8 +297,13 @@ describe('Link Tracking', () => {
         const storage = createMemoryStore();
         const list = vi.spyOn(storage, 'list');
         const text = '<' + url + '>';
-        await processMessageLinks({ ...original, text }, storage, mockLogger);
-        const result = await processMessageLinks({ ...reshare, text }, storage, mockLogger);
+        await processMessageLinks({ ...original, text }, storage, mockLogger, liveSource);
+        const result = await processMessageLinks(
+          { ...reshare, text },
+          storage,
+          mockLogger,
+          liveSource,
+        );
         expect(result.linksFound).toEqual([url]);
         expect(result.response).toBeUndefined();
         expect(storage.entries).toHaveLength(2);
@@ -348,7 +407,12 @@ describe('Link Tracking', () => {
         { text: '<hello.app//>', expected: [] },
         { text: '<www.hello.app>', expected: [] },
       ])('extracts only shared URLs from $text', async ({ text, expected }) => {
-        const result = await processMessageLinks({ ...sender, text }, mockKVStore, mockLogger);
+        const result = await processMessageLinks(
+          { ...sender, text },
+          mockKVStore,
+          mockLogger,
+          liveSource,
+        );
         expect(result.linksFound).toEqual(expected);
         expect(result.response).toBeUndefined();
         expect(mockKVStore.set).toHaveBeenCalledTimes(expected.length);
@@ -360,7 +424,7 @@ describe('Link Tracking', () => {
           ...sender,
         };
 
-        const result = await processMessageLinks(message, mockKVStore, mockLogger);
+        const result = await processMessageLinks(message, mockKVStore, mockLogger, liveSource);
 
         // Should detect the Phoronix URL
         expect(result.linksFound).toHaveLength(1);
@@ -392,50 +456,10 @@ describe('Link Tracking', () => {
       text: '<https://example.com/a> <https://example.com/b>',
     };
 
-    test('waits for sibling deletions even when one marker fails', async () => {
-      let finishWrite!: () => void;
-      const pending = new Promise<void>((resolve) => {
-        finishWrite = resolve;
-      });
-      mockKVStore.set
-        .mockRejectedValueOnce(new Error('KV unavailable'))
-        .mockReturnValueOnce(pending);
-
-      const work = processMessageDeletion(message, mockKVStore, mockLogger);
-      const nextTurn = new Promise<string>((resolve) => setImmediate(() => resolve('pending')));
-      await expect(Promise.race([work, nextTurn])).resolves.toBe('pending');
-      expect(mockKVStore.set).toHaveBeenCalledTimes(2);
-      finishWrite();
-      await work;
+    test('reports a failed deletion write', async () => {
+      mockKVStore.set.mockRejectedValueOnce(new Error('KV unavailable'));
+      await processMessageDeletion(message, mockKVStore, mockLogger);
       expect(mockLogger.error).toHaveBeenCalledTimes(1);
-    });
-
-    test('writes one marker per distinct URL without reading or deleting records', async () => {
-      await processMessageDeletion(
-        {
-          ...message,
-          text: message.text + ' <http://www.example.com/a> <https://example.com/c>',
-        },
-        mockKVStore,
-        mockLogger,
-      );
-
-      expect(mockKVStore.set).toHaveBeenCalledTimes(3);
-      expect(mockKVStore.set).toHaveBeenCalledWith(
-        expect.stringMatching(/^link:[a-f0-9]{64}:.*:0-deleted$/),
-        true,
-        { expirationTtl: 604800 },
-      );
-      expect(new Set(mockKVStore.set.mock.calls.map(([key]) => key)).size).toBe(3);
-      expect(mockKVStore.get).not.toHaveBeenCalled();
-      expect(mockKVStore.delete).not.toHaveBeenCalled();
-    });
-
-    test('ignores deleted messages without links', async () => {
-      await processMessageDeletion({ ...message, text: 'No links' }, mockKVStore, mockLogger);
-      expect(mockKVStore.get).not.toHaveBeenCalled();
-      expect(mockKVStore.set).not.toHaveBeenCalled();
-      expect(mockKVStore.delete).not.toHaveBeenCalled();
     });
   });
 });

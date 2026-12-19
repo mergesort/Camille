@@ -5,7 +5,12 @@ import { processHelpCommand } from '../../help';
 import { processGreeting } from '../../greetings';
 import { processMessageForAutoResponse } from '../../auto-responder';
 import { processLostHoursMessage } from '../../lost-hours';
-import { sendSlackMessage, sendSlackEphemeralMessage, addSlackReaction } from './messaging';
+import {
+  readSlackMessage,
+  sendSlackMessage,
+  sendSlackEphemeralMessage,
+  addSlackReaction,
+} from './messaging';
 import type { SlackEventHandlerOptions, SlackMessage } from './types';
 
 export async function handleMessage(
@@ -105,6 +110,8 @@ export async function handleMessage(
       attempt('Link tracking failed', async () => {
         const result = await processMessageLinks(message, storage, logger, {
           suppressContextResponse: retry,
+          readSource: ({ channelId, messageId, thread_ts }) =>
+            readSlackMessage(channelId, messageId, token, thread_ts),
         });
         if (result.response) {
           await sendSlackMessage({ ...reply, text: result.response });

@@ -69,7 +69,7 @@ describe('Link Tracking Storage', () => {
           const url = 'https://example.com/page';
           for (const { id, remove } of actions) {
             const share = linkData(String(111111110 + id) + '.123456', 'C' + id);
-            if (remove) await recordLinkDeletion(url, share.channelId, share.messageId, storage);
+            if (remove) await recordLinkDeletion(share.channelId, share.messageId, storage);
             else await storeLink(url, share, storage);
           }
           const surviving = actions.filter((a) => !actions.some((b) => b.id === a.id && b.remove));
@@ -138,7 +138,7 @@ describe('Link Tracking Storage', () => {
       await storeLink(url, share, storage);
       await expect(getLinkData(url + 'b', storage)).resolves.toBeNull();
       await expect(getLinkData(url, storage)).resolves.toEqual(share);
-      await recordLinkDeletion(url, share.channelId, share.messageId, storage);
+      await recordLinkDeletion(share.channelId, share.messageId, storage);
       await expect(getLinkData(url, storage)).resolves.toBeNull();
       for (const [key] of storage.entries) expect(key.length).toBeLessThanOrEqual(512);
     });
@@ -177,7 +177,7 @@ describe('Link Tracking Storage', () => {
 
       await expect(getLinkData(old.url, storage)).resolves.toBeNull();
       await storeLink(current.url, current, storage);
-      await recordLinkDeletion(old.url, old.channelId, old.messageId, storage);
+      await recordLinkDeletion(old.channelId, old.messageId, storage);
       await expect(getLinkData(current.url, storage)).resolves.toEqual(current);
       expect(get).not.toHaveBeenCalledWith(oldKey);
       for (const [{ prefix }] of list.mock.calls) expect(prefix).toMatch(/^link:[a-f0-9]{64}:$/);
@@ -191,12 +191,7 @@ describe('Link Tracking Storage', () => {
       await storeLink('https://example.com/page', earlier, storage);
       await storeLink('https://example.com/page', later, storage);
 
-      await recordLinkDeletion(
-        'https://example.com/page',
-        earlier.channelId,
-        earlier.messageId,
-        storage,
-      );
+      await recordLinkDeletion(earlier.channelId, earlier.messageId, storage);
       await expect(getLinkData('https://example.com/page', storage)).resolves.toEqual(later);
     });
 
@@ -205,19 +200,14 @@ describe('Link Tracking Storage', () => {
       const share = linkData('111111111.111111', 'C12345');
       await storeLink('https://example.com/page', share, storage);
 
-      await recordLinkDeletion(
-        'https://example.com/page',
-        share.channelId,
-        '111111113.999999',
-        storage,
-      );
+      await recordLinkDeletion(share.channelId, '111111113.999999', storage);
       await expect(getLinkData('https://example.com/page', storage)).resolves.toEqual(share);
     });
 
     test('a late write cannot outlive the deletion marker', async () => {
       const storage = createMemoryStore();
       const share = linkData('111111111.111111', 'C12345');
-      await recordLinkDeletion(share.url, share.channelId, share.messageId, storage);
+      await recordLinkDeletion(share.channelId, share.messageId, storage);
 
       vi.mocked(Date.now).mockReturnValue(now + 60_000);
       await storeLink(share.url, share, storage);
@@ -247,7 +237,8 @@ describe('Link Tracking Storage', () => {
       const removed = linkData('111111111.111111', 'C12345');
       const active = linkData('111111112.222222', 'C67890');
       await storeLink(removed.url, removed, storage);
-      await recordLinkDeletion(removed.url, removed.channelId, removed.messageId, storage);
+      const key = storage.entries[0]![0];
+      await storage.set(key.replace(':1-share', ':0-deleted'), true);
       await storeLink(active.url, active, storage);
       await expect(getLinkData(active.url, storage)).resolves.toEqual(active);
     });

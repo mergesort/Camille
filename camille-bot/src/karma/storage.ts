@@ -33,25 +33,6 @@ export async function getUserKarma(userId: string, storage: KVStore): Promise<Ka
 }
 
 /**
- * Set karma points for a user
- */
-export async function setUserKarma(
-  userId: string,
-  points: number,
-  updatedBy: string | undefined,
-  storage: KVStore,
-): Promise<void> {
-  if (!Number.isSafeInteger(points)) throw new Error('Invalid karma score');
-  const karma: KarmaData = {
-    points,
-    lastUpdated: new Date().toISOString(),
-    updatedBy,
-  };
-
-  await storage.set(`${KARMA_KEY_PREFIX}${userId}`, karma);
-}
-
-/**
  * Update karma points for a user
  */
 export async function updateUserKarma(

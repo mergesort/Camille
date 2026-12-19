@@ -12,7 +12,7 @@ Camille is an extensible Slack bot designed to enhance community management and 
 
 ### 🔗 Link Tracking
 - Track shared links across channels
-- Provide context when links are reshared
+- Check that the original message still contains the link before replying to a reshare.
 - Cross-channel link notifications
 - Thread-aware link tracking
 
