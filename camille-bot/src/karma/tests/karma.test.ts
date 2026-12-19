@@ -119,11 +119,12 @@ describe('Karma Module', () => {
 
       const result = await processKarmaMessage(message, SENDER_USER_ID, mockStorage, mockLogger);
 
-      // Should only apply karma once, not three times
-      expect(mockStorage.set).toHaveBeenCalledWith(
-        `karma:${TARGET_USER_ID}`,
-        expect.objectContaining({ points: 6 }), // 5 + 1 = 6
+      const scoreWrites = mockStorage.set.mock.calls.filter(
+        ([key]) => key === `karma:${TARGET_USER_ID}`,
       );
+      expect(scoreWrites).toEqual([
+        [`karma:${TARGET_USER_ID}`, expect.objectContaining({ points: 6 })],
+      ]);
       expect(result.response).toContain(`<@${TARGET_USER_ID}>`);
       expect(result.response).toMatch(/ 6\b/);
     });
@@ -328,50 +329,36 @@ describe('Karma Module', () => {
       expect(result.response).toContain('Karma Leaderboard');
     });
 
-    test('should ignore commands directed at other users', async () => {
-      const message = '<@SOMEONE_ELSE|user> leaderboard';
+    test.each(['leaderboard', `karma <@${TARGET_USER_ID}>`])(
+      'ignores %s addressed to another user',
+      async (command) => {
+        const result = await processKarmaMessage(
+          `<@U98765432|user> ${command}`,
+          SENDER_USER_ID,
+          mockStorage,
+          mockLogger,
+          mockConfig,
+        );
+        expect(result.response).toBeUndefined();
+        expect(mockStorage.get).not.toHaveBeenCalled();
+        expect(mockStorage.set).not.toHaveBeenCalled();
+      },
+    );
 
+    test.each([
+      [TARGET_USER_ID, 5],
+      [USER_2, 10],
+    ])('reports the stored score for %s', async (target, points) => {
       const result = await processKarmaMessage(
-        message,
+        `<@${BOT_ID}|camille> karma <@${target}>`,
         SENDER_USER_ID,
         mockStorage,
         mockLogger,
         mockConfig,
       );
 
-      // No response since command is not directed at our bot
-      expect(result.response).toBeUndefined();
-    });
-
-    test('should process karma query directed at the bot', async () => {
-      const message = `<@BOT123|camille> karma <@${TARGET_USER_ID}>`;
-
-      const result = await processKarmaMessage(
-        message,
-        SENDER_USER_ID,
-        mockStorage,
-        mockLogger,
-        mockConfig,
-      );
-
-      expect(result.response).toBeDefined();
-      expect(result.response).toContain(`<@${TARGET_USER_ID}>`);
-      expect(result.response).toContain('karma points');
-    });
-
-    test('should ignore karma query directed at other users', async () => {
-      const message = `<@SOMEONE_ELSE|user> karma <@${TARGET_USER_ID}>`;
-
-      const result = await processKarmaMessage(
-        message,
-        SENDER_USER_ID,
-        mockStorage,
-        mockLogger,
-        mockConfig,
-      );
-
-      // No response since command is not directed at our bot
-      expect(result.response).toBeUndefined();
+      expect(result.response).toContain(`<@${target}> has ${points} karma points`);
+      expect(mockStorage.set).not.toHaveBeenCalled();
     });
 
     test('should detect and process karma operations with bot mention in between', async () => {
