@@ -1,3 +1,4 @@
+import { parseWebUrl } from '../shared/links/url-utils';
 import type { Logger } from '../shared/logging/logger';
 import { isRecord } from '../shared/validation';
 import { readPost, type BlueskyPost } from './post';
@@ -10,9 +11,11 @@ interface PostReference {
 }
 
 export function parseBlueskyUrl(url: string): PostReference | undefined {
-  const match = /^https?:\/\/bsky\.app\/profile\/([^/?#]+)\/post\/([^/?#]+)/.exec(url);
-  if (match?.[1] && match[2]) return { handle: match[1], rkey: match[2] };
-  return undefined;
+  const parsed = parseWebUrl(url, false);
+  if (!parsed || parsed.host !== 'bsky.app') return;
+  const [, profile, handle, post, rkey, ...rest] = parsed.pathname.split('/');
+  if (profile !== 'profile' || !handle || post !== 'post' || !rkey || rest.some(Boolean)) return;
+  return { handle, rkey };
 }
 
 async function resolveHandle(handle: string): Promise<string | undefined> {

@@ -1,4 +1,4 @@
-import { isBareDomainUrl } from '../shared/links/url-utils';
+import { isBareDomainUrl, parseWebUrl } from '../shared/links/url-utils';
 import { MESSAGE_LINK_REGEX, stripSlackCode } from '../shared/regex/patterns';
 
 // Brave's clean URL rules are the main source for this list. Check them for updates.
@@ -45,9 +45,8 @@ function cleanLink(target: string): string | null {
 
   try {
     const raw = target.replace(/&amp;/g, '&');
-    const url = new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`);
-    if (url.username || url.password || url.port) return null;
-
+    const url = parseWebUrl(raw);
+    if (!url || url.port) return null;
     const host = url.hostname.replace(/^www\./, '');
     const service = SERVICES.find(({ hosts }) => hosts.includes(host));
     if (!service || service.skipPath === url.pathname) return null;
@@ -61,7 +60,7 @@ function cleanLink(target: string): string | null {
     if (kept.length === fields.length) return null;
 
     url.search = kept.join('&');
-    return isBareDomainUrl(url.href) ? null : url.href;
+    return isBareDomainUrl(url) ? null : url.href;
   } catch {
     // A malformed URL or percent escape must not prevent cleanup of the next link.
     return null;

@@ -1,3 +1,4 @@
+import type Big from 'big.js';
 import { hourUnit, parseHours } from './hours';
 import {
   createLostHoursIncrementRegex,
@@ -11,12 +12,7 @@ export function parseLostHoursCommand(text: string, channel: string) {
   if (!match?.[1] || !match[2]) return { kind: 'no_match' } as const;
   const operator = match[1];
   const amount = parseHours(match[2].replace(/[.,!?;:]$/, ''));
-  // Compare the whole part first. Converting the entire decimal can round it to 1000.
-  if (
-    !amount ||
-    Number(amount) === 0 ||
-    (Number(amount.split('.')[0]) >= 1000 && amount !== '1000')
-  ) {
+  if (!amount || amount.lte(0) || amount.gt(1000)) {
     return { kind: 'invalid', operator } as const;
   }
   const context =
@@ -32,10 +28,10 @@ export function parseLostHoursCommand(text: string, channel: string) {
 export function formatCrossPostMessage(
   userId: string,
   operator: string,
-  hours: string,
+  hours: Big,
   context: string,
 ) {
   const action = operator === '+' ? 'lost' : 'recovered';
-  const report = `<@${userId}> ${action} ${hours} ${hourUnit(hours)}`;
+  const report = `<@${userId}> ${action} ${hours.toFixed()} ${hourUnit(hours)}`;
   return context ? `${report}: ${context}` : report;
 }

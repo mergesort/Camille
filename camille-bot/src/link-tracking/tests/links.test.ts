@@ -101,6 +101,23 @@ describe('Link Tracking', () => {
     };
     const reshare = { ...original, ts: '123456789.123456', user: 'U12345' };
 
+    test('keeps the entire Slack target distinct from a shorter URL', async () => {
+      const storage = createMemoryStore();
+      const url = "https://example.org/docs/it's-here";
+      const first = await processMessageLinks(
+        { ...original, text: `<${url}|Read>` },
+        storage,
+        mockLogger,
+      );
+      expect(first.linksFound).toEqual([url]);
+      const shorter = await processMessageLinks(
+        { ...reshare, text: '<https://example.org/docs/it>' },
+        storage,
+        mockLogger,
+      );
+      expect(shorter.response).toBeUndefined();
+    });
+
     test('a repeated delivery does not write or reply twice', async () => {
       const storage = createMemoryStore();
       await processMessageLinks(original, storage, mockLogger);

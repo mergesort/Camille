@@ -1,40 +1,41 @@
-import {
-  KARMA_INCREMENT_REGEX,
-  KARMA_DECREMENT_REGEX,
-  KARMA_ADD_REGEX,
-  KARMA_SUBTRACT_REGEX,
-} from '../shared/regex/patterns';
-
-const MAX_KARMA_CHANGE = 10;
+import { KARMA_OPERATION } from '../shared/regex/patterns';
 
 export interface KarmaOperation {
   targetUserId: string;
   change: number;
 }
 
-// Preserve operator precedence when the same person appears more than once.
-const operators = [
-  [KARMA_INCREMENT_REGEX, (value: string) => value.length - 1],
-  [KARMA_DECREMENT_REGEX, (value: string) => 1 - value.length],
-  [KARMA_ADD_REGEX, (value: string) => Math.floor(Number(value))],
-  [KARMA_SUBTRACT_REGEX, (value: string) => -Math.floor(Number(value))],
-] as const;
+const MAX_KARMA_CHANGE = 10;
+// For repeated recipients, keep Camille's existing precedence regardless of message order.
+const precedence = ['++', '--', '+=', '-='];
+
+function points(token: string) {
+  if (token[1] !== '=') return token.length - 1;
+  const operand = token
+    .slice(2)
+    .trim()
+    .replace(/[.,!?;:]$/, '');
+  if (!/^\d+(?:\.\d+)?$/.test(operand)) return undefined;
+  return Number.parseInt(operand, 10);
+}
 
 export function parseKarmaOperations(message: string, sender: string) {
+  const matches = [...message.matchAll(KARMA_OPERATION)];
   const operations: KarmaOperation[] = [];
   const recipients = new Set<string>();
   let selfKarmaAttempt = false;
-  for (const [pattern, amount] of operators) {
-    for (const [, targetUserId, value] of message.matchAll(pattern)) {
-      if (!targetUserId || !value) continue;
+  for (const operator of precedence) {
+    for (const [, targetUserId, token] of matches) {
+      if (!targetUserId || !token?.startsWith(operator) || recipients.has(targetUserId)) continue;
+      const value = points(token);
+      if (value === undefined) continue;
       if (targetUserId === sender) {
         selfKarmaAttempt = true;
         continue;
       }
-      if (recipients.has(targetUserId)) continue;
       recipients.add(targetUserId);
-      const change = Math.max(-MAX_KARMA_CHANGE, Math.min(MAX_KARMA_CHANGE, amount(value)));
-      operations.push({ targetUserId, change });
+      const amount = Math.min(value, MAX_KARMA_CHANGE);
+      operations.push({ targetUserId, change: operator.startsWith('+') ? amount : -amount });
     }
   }
   return { operations, selfKarmaAttempt };

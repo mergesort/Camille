@@ -1,3 +1,4 @@
+import * as v from 'valibot';
 import { isRecord } from '../shared/validation';
 
 type Media =
@@ -10,14 +11,32 @@ function optionalString(value: unknown) {
   return typeof value === 'string' ? value : undefined;
 }
 
-function readAuthor(value: unknown) {
-  if (!isRecord(value) || typeof value['handle'] !== 'string' || !value['handle']) return;
-  return {
-    handle: value['handle'],
-    displayName: optionalString(value['displayName']),
-    avatar: optionalString(value['avatar']),
-  };
-}
+const optionalText = v.fallback(v.optional(v.string()), undefined);
+const authorSchema = v.object({
+  handle: v.pipe(v.string(), v.nonEmpty()),
+  displayName: optionalText,
+  avatar: optionalText,
+});
+const postSchema = v.object({
+  author: authorSchema,
+  record: v.object({
+    text: v.string(),
+    createdAt: v.pipe(
+      v.string(),
+      v.check((value) => Number.isFinite(Date.parse(value))),
+    ),
+  }),
+  embed: v.optional(v.unknown()),
+});
+const quoteSchema = v.object({
+  $type: v.literal('app.bsky.embed.record#view'),
+  record: v.object({
+    $type: v.literal('app.bsky.embed.record#viewRecord'),
+    author: authorSchema,
+    value: v.object({ text: v.string() }),
+    embeds: v.optional(v.unknown()),
+  }),
+});
 
 function readMedia(value: unknown): Media {
   const embed =
@@ -55,33 +74,21 @@ function readMedia(value: unknown): Media {
 }
 
 function readQuote(embed: unknown) {
-  if (!isRecord(embed) || embed['$type'] !== 'app.bsky.embed.record#view') return;
-  const record = embed['record'];
-  if (!isRecord(record) || record['$type'] !== 'app.bsky.embed.record#viewRecord') return;
-  const author = readAuthor(record['author']);
-  const value = record['value'];
-  if (!author || !isRecord(value) || typeof value['text'] !== 'string') return;
-  const embeds = record['embeds'];
+  const result = v.safeParse(quoteSchema, embed);
+  if (!result.success) return;
+  const { author, value, embeds } = result.output.record;
   return {
     author,
-    text: value['text'],
+    text: value.text,
     media: readMedia(Array.isArray(embeds) ? embeds[0] : undefined),
   };
 }
 
 export function readPost(post: unknown) {
-  if (!isRecord(post)) return;
-  const author = readAuthor(post['author']);
-  const record = post['record'];
-  if (!author || !isRecord(record)) return;
+  const result = v.safeParse(postSchema, post);
+  if (!result.success) return;
+  const { author, record, embed } = result.output;
   const { text, createdAt } = record;
-  if (
-    typeof text !== 'string' ||
-    typeof createdAt !== 'string' ||
-    !Number.isFinite(Date.parse(createdAt))
-  )
-    return;
-  const embed = post['embed'];
   const combined = isRecord(embed) && embed['$type'] === 'app.bsky.embed.recordWithMedia#view';
   return {
     author,

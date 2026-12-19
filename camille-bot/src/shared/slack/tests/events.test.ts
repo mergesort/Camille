@@ -421,7 +421,16 @@ describe('signed feature dispatch', () => {
         type: 'link_shared',
         channel: message.channel,
         message_ts: message.ts,
-        links: [null, { url: 42 }, { url: 'https://example.org/post/abc' }, { url }, { url }],
+        links: [
+          null,
+          { url: 42 },
+          { url: 'https://example.org/profile/example.org/post/abc' },
+          { url: 'ftp://bsky.app/profile/example.org/post/abc' },
+          { url: 'https://someone@bsky.app/profile/example.org/post/abc' },
+          { url: 'https://bsky.app/profile/example.org/post/abc/extra' },
+          { url },
+          { url },
+        ],
       }),
       options,
     );

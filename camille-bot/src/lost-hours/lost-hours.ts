@@ -1,4 +1,3 @@
-import { adjustHours } from './hours';
 import {
   parseTopicForHours,
   generateUpdatedTopic,
@@ -90,7 +89,7 @@ export async function processLostHoursMessage(
     }
 
     const { operator, amount, context } = command;
-    const rawValue = Number(amount);
+    const rawValue = amount.toNumber();
     const changeValue = operator === '+' ? rawValue : -rawValue;
     logger.info('Detected lost-hours modification', {
       operator,
@@ -117,23 +116,23 @@ export async function processLostHoursMessage(
       };
     }
 
-    const newHours = adjustHours(currentHours, operator, amount);
+    const newHours = operator === '+' ? currentHours.plus(amount) : currentHours.minus(amount);
 
-    if (newHours === undefined) {
+    if (newHours.lt(0)) {
       logger.warn('Lost hours cannot go negative', {
-        currentHours: Number(currentHours),
+        currentHours: currentHours.toNumber(),
         changeValue,
         userId,
       });
       return {
         status: ProcessingStatus.ERROR,
-        response: `Cannot subtract ${amount} hours. Current total is only ${formatNumberWithCommas(currentHours)} hours.`,
+        response: `Cannot subtract ${amount.toFixed()} hours. Current total is only ${formatNumberWithCommas(currentHours)} hours.`,
       };
     }
 
     const totals = {
-      oldHours: Number(currentHours),
-      newHours: Number(newHours),
+      oldHours: currentHours.toNumber(),
+      newHours: newHours.toNumber(),
       increment: changeValue,
     };
     const response = formatSuccessResponse(currentHours, newHours, operator, amount);

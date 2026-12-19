@@ -48,6 +48,33 @@ describe('Karma Module', () => {
   });
 
   describe('Karma Operators', () => {
+    test.each(['+= 1.2.3', '-= 2.6.7', '+= 1,2', '-= 3e2', '+= 2abc'])(
+      'ignores malformed amounts in %s',
+      async (operation) => {
+        const result = await processKarmaMessage(
+          `<@${TARGET_USER_ID}> ${operation}`,
+          SENDER_USER_ID,
+          mockStorage,
+          mockLogger,
+        );
+        expect(result.response).toBeUndefined();
+        expect(mockStorage.set).not.toHaveBeenCalled();
+      },
+    );
+
+    test('skips a malformed award without losing a later valid one', async () => {
+      await processKarmaMessage(
+        `<@${TARGET_USER_ID}|alex> += 1.2.3 and <@${TARGET_USER_ID}> += 4!`,
+        SENDER_USER_ID,
+        mockStorage,
+        mockLogger,
+      );
+      expect(mockStorage.set).toHaveBeenCalledWith(
+        `karma:${TARGET_USER_ID}`,
+        expect.objectContaining({ points: 9 }),
+      );
+    });
+
     test.each([
       ['++', 6],
       ['--', 4],
@@ -61,6 +88,7 @@ describe('Karma Module', () => {
       ['-= 2.6', 3],
       ['+= 5.0', 10],
       ['+= 2.9', 7],
+      ['+= 1.99999999999999999', 6],
     ])('applies %s to a score of 5 and reports %i', async (operator, points) => {
       const result = await processKarmaMessage(
         `<@${TARGET_USER_ID}> ${operator}`,

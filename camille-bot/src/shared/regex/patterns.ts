@@ -1,38 +1,3 @@
-/**
- * Regex Patterns
- *
- * Shared regex patterns used across features
- */
-
-/**
- * Create a bot command regex for a specific command
- * @param botId The bot's Slack ID
- * @param command The command name (e.g., 'help', 'where')
- * @param captureContent Whether to capture content after the command
- * @returns A RegExp that matches the specific bot command
- */
-export function createBotCommandRegex(
-  botId: string | undefined,
-  command: string,
-  captureContent = false,
-): RegExp {
-  const pattern = botId
-    ? `^<@${botId}(?:\\|[^>]+)?>\\s+${command}${captureContent ? '(?:\\s+(.*))?$' : '$'}`
-    : `^<@[A-Z0-9]+(?:\\|[^>]+)?>\\s+${command}${captureContent ? '(?:\\s+(.*))?$' : '$'}`;
-
-  return new RegExp(pattern, 'i');
-}
-
-// ============================
-// SLACK FORMATTING PATTERNS
-// ============================
-
-/**
- * Slack mention regex pattern
- * Matches Slack user mentions like <@U12345|username>
- */
-export const SLACK_MENTION_REGEX = /<@([A-Z0-9]+)(?:\|[^>]+)?>/g;
-
 // Remove fences first so a stray backtick cannot consume the start of a block.
 export function stripSlackCode(text: string): string {
   return text.replace(/```[\s\S]*?```/g, ' ').replace(/`[^`]*`/g, ' ');
@@ -49,52 +14,8 @@ export function stripSlackCode(text: string): string {
 export const MESSAGE_LINK_REGEX =
   /<([^<>|\s]+)(?:\|[^<>]*)?>|(?:^|[\s(["'“‘])((?:https?:\/\/)?[\w.-]+\.[a-z]+[/?][^\s<>|`"]*)/gi;
 
-/**
- * Slack formatted URL regex pattern
- * Matches URLs formatted by Slack as <URL> or <URL|text>
- * This is the preferred pattern for link detection in Slack messages
- */
-export const SLACK_FORMATTED_URL_REGEX =
-  /<((?:https?:\/\/)?(?:www\.)?[-a-zA-Z0-9@:%._+~#=]{1,256}\.[a-zA-Z0-9()]{1,63}\b(?:[-a-zA-Z0-9()@:%_+.~#?&//=]*))[^>]*>/gi;
-
-/**
- * Comprehensive URL regex pattern
- * Matches URLs with or without protocols (http/https/www)
- * Handles various TLDs and subdomains
- * This is the preferred pattern for all URL matching in the codebase
- */
-export const EXTENDED_URL_REGEX =
-  /(?:https?:\/\/)?(?:www\.)?[-a-zA-Z0-9@:%._+~#=]{1,256}\.[a-zA-Z0-9()]{1,63}\b(?:[-a-zA-Z0-9()@:%_+.~#?&//=]*)/gi;
-
-// ============================
-// KARMA PATTERNS
-// ============================
-
-/**
- * Karma increment pattern
- * Matches @username++ format for giving karma
- * Captures all consecutive + characters to allow for multiple points
- */
-export const KARMA_INCREMENT_REGEX = /<@([A-Z0-9]+)(?:\|[^>]+)?>\s*(\+{2,})/g;
-
-/**
- * Karma decrement pattern
- * Matches @username-- format for removing karma
- * Captures all consecutive - characters to allow for multiple points
- */
-export const KARMA_DECREMENT_REGEX = /<@([A-Z0-9]+)(?:\|[^>]+)?>\s*(-{2,})/g;
-
-/**
- * Karma add pattern
- * Matches @username+= N format for adding N karma points
- */
-export const KARMA_ADD_REGEX = /<@([A-Z0-9]+)(?:\|[^>]+)?>\s*\+=\s*(\d+(?:\.\d+)?)/g;
-
-/**
- * Karma subtract pattern
- * Matches @username-= N format for subtracting N karma points
- */
-export const KARMA_SUBTRACT_REGEX = /<@([A-Z0-9]+)(?:\|[^>]+)?>\s*-=\s*(\d+(?:\.\d+)?)/g;
+// Capture the complete operand. Karma decides whether it is a valid decimal.
+export const KARMA_OPERATION = /<@([A-Z0-9]+)(?:\|[^>]+)?>\s*(\+{2,}|-{2,}|[+-]=\s*\d[^\s<>]*)/g;
 
 /**
  * Create a karma query regex

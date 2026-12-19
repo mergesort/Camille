@@ -66,7 +66,7 @@ Help and greetings now exercise messages addressed to a different user with a va
 
 ### Phase 5
 
-Slack requests, authentication, event routing and message coordination have separate owners. The Worker still acknowledges callbacks with `waitUntil`. Bluesky owns lookup, post validation and preview formatting. Slack transport stays in `messaging.ts`. Feature switches remain explicit, with no new packages or Worker bindings.
+Slack requests, authentication, event routing and message coordination have separate owners. The Worker still acknowledges callbacks with `waitUntil`. Bluesky owns lookup, post validation and preview formatting. Slack transport stays in `messaging.ts`. Feature switches remain explicit, with no new Worker bindings.
 
 Separated karma parsing and leaderboard presentation, link extraction, and lost-hours commands and topic formatting. Greetings, help and autoresponders return their reply directly. A regression test on the merged baseline showed that a self-award could skip a teammate mentioned earlier. Parsing each operator without sharing a regex cursor preserves the teammate’s award. The lost-hours error message now reflects the existing inclusive limit of 1000 hours.
 
@@ -74,4 +74,10 @@ The baseline passed 282 tests. The refactor passed `pnpm check` with 313 tests a
 
 The initial CI run passed. A clean frozen install and shuffled suite passed, and 270 signed message comparisons matched main for reply payloads and KV writes with a fixed clock. The review reproduced two malformed topic totals being rewritten as valid hours. The parser now rejects misplaced commas before either Slack write. A signed karma test also checks that a rejected reply does not prevent the self-award reaction.
 
-Lost-hours commands now validate the whole amount, accept correctly grouped thousands and use scaled integers for exact decimal addition and subtraction. Eight regression cases failed on the previous revision. The local gate passed 325 tests after the fix, including the additional negative-total case. A signed replay with mocked Slack saved 0.1, 0.3, 0 and then 1, applied 1,000 as a thousand and rejected 1.2.3 without a topic change.
+The first lost-hours fix validated the whole amount, accepted correctly grouped thousands and used scaled integers for exact decimal addition and subtraction. Eight regression cases failed on the previous revision. The local gate passed 325 tests after the fix, including the additional negative-total case. A signed replay with mocked Slack saved 0.1, 0.3, 0 and then 1, applied 1,000 as a thousand and rejected 1.2.3 without a topic change.
+
+Karma now validates the entire operand before taking the integer part. Slack link history uses the full target before the label, including apostrophes. Seven cases reproduced the two bugs on f7b1ee6. Native URL parsing handles web addresses and Bluesky routes. The linkify-it trial failed five of 102 cases around punctuation and labels, so Camille still scans Slack text itself.
+
+The Worker uses big.js for exact hours and Valibot for Slack responses and Bluesky posts. Wrangler measured 88.14 KiB (23.05 gzip) before this pass and 108.56 KiB (28.57 gzip) afterward. In separate trials on the same baseline, big.js alone added 3.51 KiB gzip. Slack response validation brought the total to 25.20 KiB gzip with Valibot, 143.03 with Zod and 132.62 with Zod Mini.
+
+The local gate passed 333 tests across 15 files. Independent decimal arithmetic matched 6,000 comparisons. Tests caught six deliberate regressions in an isolated copy covering link truncation, karma syntax and rounding, Bluesky routes, ambiguous Slack writes and hour precision. The restored unit suite passed. The production dependency audit reported no known vulnerabilities.
