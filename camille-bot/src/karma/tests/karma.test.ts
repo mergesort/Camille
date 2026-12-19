@@ -40,9 +40,9 @@ describe('Karma Module', () => {
 
       if (key === 'karma:leaderboard') {
         return [
-          { userId: USER_1, karma: { points: 15, lastUpdated: new Date().toISOString() } },
-          { userId: USER_2, karma: { points: 10, lastUpdated: new Date().toISOString() } },
-          { userId: TARGET_USER_ID, karma: { points: 5, lastUpdated: new Date().toISOString() } },
+          { userId: USER_1, points: 15 },
+          { userId: USER_2, points: 10 },
+          { userId: TARGET_USER_ID, points: 5 },
         ];
       }
       return null;
@@ -167,6 +167,81 @@ describe('Karma Module', () => {
       expect(result.response).toMatch(/ 6\b/);
       expect(result.response).toMatch(/ 11\b/);
       expect(result.operations).toHaveLength(2);
+      expect(mockStorage.set.mock.calls.filter(([key]) => key === 'karma:leaderboard')).toEqual([
+        [
+          'karma:leaderboard',
+          [
+            { userId: USER_2, points: 11 },
+            { userId: USER_1, points: 6 },
+          ],
+        ],
+      ]);
+    });
+
+    test('refreshes the index without losing other recipients or writing duplicates', async () => {
+      await processKarmaMessage('<@U67890>++', SENDER_USER_ID, mockStorage, mockLogger);
+      expect(mockStorage.set).toHaveBeenCalledWith('karma:leaderboard', [
+        { userId: USER_1, points: 15 },
+        { userId: USER_2, points: 10 },
+        { userId: TARGET_USER_ID, points: 6 },
+      ]);
+    });
+
+    test('does not promise an unchanged score when KV fails to confirm a write', async () => {
+      mockStorage.set.mockRejectedValueOnce(new Error('timeout'));
+      const result = await processKarmaMessage(
+        '<@U67890>++',
+        SENDER_USER_ID,
+        mockStorage,
+        mockLogger,
+      );
+      expect(result.response).toContain('Check the scores before trying again');
+      expect(mockStorage.set).toHaveBeenCalledTimes(1);
+    });
+
+    test('keeps a confirmed score when the leaderboard write fails', async () => {
+      mockStorage.set.mockImplementation(async (key) => {
+        if (key === 'karma:leaderboard') throw new Error('unavailable');
+      });
+      const result = await processKarmaMessage(
+        '<@U67890>++',
+        SENDER_USER_ID,
+        mockStorage,
+        mockLogger,
+      );
+      expect(result.response).toContain('<@U67890>');
+      expect(result.response).toMatch(/ 6\b/);
+      expect(mockLogger.error).toHaveBeenCalledWith(
+        'Failed to update karma leaderboard',
+        expect.any(Error),
+      );
+    });
+
+    test('does not overwrite a malformed score or lose a valid sibling award', async () => {
+      mockStorage.get
+        .mockResolvedValueOnce({ points: '5' })
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce([]);
+      const result = await processKarmaMessage(
+        '<@U67890>++ <@UAAAAA>++',
+        SENDER_USER_ID,
+        mockStorage,
+        mockLogger,
+      );
+      expect(result.response).toContain('<@UAAAAA>');
+      expect(result.response).not.toContain('<@U67890>');
+      expect(result.response).toContain('Check the scores before trying again');
+      expect(mockLogger.debug).toHaveBeenCalledWith('Finished karma adjustments', {
+        requestedCount: 2,
+        appliedCount: 1,
+      });
+      expect(mockStorage.set.mock.calls.map(([key]) => key)).toEqual([
+        'karma:UAAAAA',
+        'karma:leaderboard',
+      ]);
+      expect(mockStorage.set).toHaveBeenCalledWith('karma:leaderboard', [
+        { userId: USER_1, points: 1 },
+      ]);
     });
 
     test('should deduplicate multiple operations on the same user', async () => {
@@ -278,9 +353,9 @@ describe('Karma Module', () => {
       mockStorage.get.mockImplementation(async (key: string) => {
         if (key === 'karma:leaderboard') {
           return [
-            { userId: USER_1, karma: { points: 15, lastUpdated: new Date().toISOString() } },
-            { userId: USER_2, karma: { points: 10, lastUpdated: new Date().toISOString() } },
-            { userId: TARGET_USER_ID, karma: { points: 5, lastUpdated: new Date().toISOString() } },
+            { userId: USER_1, points: 15 },
+            { userId: USER_2, points: 10 },
+            { userId: TARGET_USER_ID, points: 5 },
           ];
         }
         if (key === `karma:${TARGET_USER_ID}`) {

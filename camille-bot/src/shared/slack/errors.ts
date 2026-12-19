@@ -19,3 +19,13 @@ export class MissingScopeError extends Error {
     this.name = 'MissingScopeError';
   }
 }
+
+export class SlackHttpError extends Error {
+  constructor(
+    operation: string,
+    readonly status: number,
+  ) {
+    super(operation + ' failed with HTTP ' + status);
+    this.name = 'SlackHttpError';
+  }
+}

@@ -225,6 +225,73 @@ describe('signed feature dispatch', () => {
     expect(JSON.stringify(lines)).not.toMatch(/private-|x\.com|test-token|test-signing-secret/);
   });
 
+  test('correlates a rate limit with the completed callback when the event ID is missing', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    fetchMock.mockResolvedValueOnce(new Response('private response', { status: 429 }));
+    await handleSlackEvent(signedEvent(message, { 'x-slack-retry-reason': 'http_timeout' }), {
+      ...options,
+      logger: new CloudflareLogger('test'),
+    });
+    const lines = log.mock.calls.map(([line]) => JSON.parse(line));
+    const id = lines[0].eventId;
+    expect(id).toEqual(expect.any(String));
+    expect(lines).toContainEqual(
+      expect.objectContaining({ eventId: id, retryReason: 'http_timeout' }),
+    );
+    expect(lines).toContainEqual(
+      expect.objectContaining({
+        eventId: id,
+        status: 429,
+        message: 'Failed to send auto-response',
+      }),
+    );
+    expect(lines).toContainEqual(
+      expect.objectContaining({
+        eventId: id,
+        message: 'Finished Slack event processing',
+        durationMs: expect.any(Number),
+      }),
+    );
+    expect(JSON.stringify(lines)).not.toContain('private response');
+  });
+
+  test.each([
+    ['conversations.setTopic', 'uncertain'],
+    ['conversations.setPurpose', 'partial'],
+  ])('keeps HTTP diagnostics when %s fails during a lost-hours update', async (method, outcome) => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.endsWith(method)) return new Response('private response', { status: 503 });
+      return Response.json({
+        ok: true,
+        channel: { topic: { value: 'Cumulatively, 2 hours lost' } },
+      });
+    });
+    await handleSlackEvent(signedEvent({ ...message, text: '<#C12345678> +1' }), {
+      ...options,
+      config: { ...options.config, lostHoursChannelId: message.channel },
+      logger: new CloudflareLogger('test'),
+    });
+    const lines = log.mock.calls.map(([line]) => JSON.parse(line));
+    expect(lines).toContainEqual(
+      expect.objectContaining({ status: 503, errorType: 'SlackHttpError' }),
+    );
+    expect(lines).toContainEqual(expect.objectContaining({ outcome }));
+    expect(JSON.stringify(lines)).not.toContain('private response');
+  });
+
+  test('drops arbitrary strings even under recognized diagnostic keys', () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    new CloudflareLogger('test').info('Metrics', {
+      status: 'private-status',
+      retryReason: 'private-error',
+      linkCount: 'private-url',
+      durationMs: 5,
+    });
+    expect(JSON.stringify(log.mock.calls)).not.toContain('private-');
+    expect(JSON.parse(log.mock.calls[0]?.[0])).toMatchObject({ durationMs: 5 });
+  });
+
   test('traces link replies and deletions by event without logging the links', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     const eventLogger = new CloudflareLogger('test');
@@ -339,6 +406,9 @@ describe('signed feature dispatch', () => {
 
       await dispatchMessage({ text: '<#C12345678|lost-hours> += 5' });
 
+      expect(options.logger.info).toHaveBeenCalledWith('Lost-hours command completed', {
+        outcome: 'uncertain',
+      });
       expect(topic).toBe('Cumulatively, 25 hours lost');
       expect(fetchMock.mock.calls.map(([url]) => new URL(url).pathname)).toEqual([
         '/api/conversations.info',

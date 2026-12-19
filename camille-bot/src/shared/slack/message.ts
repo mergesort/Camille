@@ -73,6 +73,7 @@ export async function handleMessage(
       attempt('Lost hours failed', async () => {
         const result = await processLostHoursMessage(text, user, channel, logger, config);
         if (result.response) {
+          logger.info('Lost-hours command completed', { outcome: result.status });
           await sendSlackMessage({ ...reply, text: result.response });
           logger.debug('Sent lost-hours response');
         }

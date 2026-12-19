@@ -1,5 +1,5 @@
 import * as v from 'valibot';
-import { MissingScopeError } from './errors';
+import { MissingScopeError, SlackHttpError } from './errors';
 
 const optionalText = v.fallback(v.optional(v.string()), undefined);
 const resultSchema = v.object({
@@ -15,7 +15,9 @@ const topicSchema = v.object({ topic: v.object({ value: v.string() }) });
 // Re-export for backwards compatibility
 export { MissingScopeError } from './errors';
 
-export class SlackRejection extends Error {}
+export class SlackRejection extends Error {
+  override name = 'SlackRejection';
+}
 
 async function slackRequest(
   method: string,
@@ -28,7 +30,7 @@ async function slackRequest(
     headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
     ...(payload ? { method: 'POST', body: JSON.stringify(payload) } : { method: 'GET' }),
   });
-  if (!response.ok) throw new Error(operation + ' failed with HTTP ' + response.status);
+  if (!response.ok) throw new SlackHttpError(operation, response.status);
   const result = v.safeParse(resultSchema, await response.json());
   if (!result.success) throw new Error('Invalid Slack response');
   const data = result.output;
