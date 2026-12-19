@@ -10,6 +10,8 @@ Camille Bot is a Slack bot that helps with community management tasks such as mo
 camille-bot/
 ├── src/                  # Source code
 │   ├── index.ts          # Main entry point
+│   ├── bluesky-unfurl/   # Bluesky post lookup and Slack previews
+│   ├── greetings/        # Replies to direct greetings
 │   ├── karma/            # Karma tracking functionality
 │   ├── link-tracking/    # Link tracking functionality
 │   ├── help/             # Help command implementation
@@ -27,6 +29,14 @@ camille-bot/
 └── wrangler.jsonc        # Worker bindings and runtime settings
 
 ```
+
+### Following a Slack message
+
+The Worker routes Slack requests to `shared/slack/events.ts`. The handler calls `authenticate.ts` to check the signature over the original bytes, parse the envelope and verify the workspace. URL challenges end there. For event callbacks, the handler passes the work to `waitUntil` and acknowledges Slack immediately.
+
+`dispatch.ts` checks the event fields and ignores bot messages. It sends deletions to link tracking, shared links to `bluesky-unfurl/` and regular messages to `message.ts`. Help gets an ephemeral reply. Other enabled features can run concurrently, so a failed greeting won’t prevent a link from being saved. All outbound Slack requests go through `messaging.ts`.
+
+To add a message feature, keep parsing and decisions in its feature folder. Add the switch to `vars.FEATURES`, the feature type and test fixture, then gate the handler and any help text together. Test the feature in its own folder and exercise dispatch with a signed Slack event.
 
 ### Technology Stack
 - **Runtime**: Cloudflare Workers
@@ -51,7 +61,11 @@ The karma system allows community members to give or take points from each other
   - Positive messages for karma increases (e.g., "You rock @user! Now at 5 camillecoins.")
   - Negative messages for karma decreases (e.g., "Tssss @user. Dropped your karma to 3.")
   - Proper "camillecoin/camillecoins" pluralization
-- **Hacking**: Users are prevented from giving themselves karma
+Camille skips self-awards and applies at most one change per recipient, even when the same message mentions several people.
+
+### Bluesky previews
+
+Each distinct Bluesky post URL in a shared link event gets one lookup. Camille sends the available previews together. If a post is blocked, missing or malformed, other posts can still appear.
 
 ### Link Tracking
 Tracks shared links and provides context when links are reshared:

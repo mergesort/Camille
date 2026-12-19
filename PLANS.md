@@ -8,7 +8,7 @@ Work through one phase per pull request. Verify each milestone locally, record t
 - [x] 2. Development infrastructure. Reconcile tooling, pin Node and pnpm, generate Worker types, format separately, enable strict checks, unify CI, harden releases and group monthly Dependabot updates.
 - [x] 3. Behavioral correctness. Reconcile Slack authentication, acknowledgement, retries, immutable link records, real leaderboard results, community flags, partial writes and independent feature failures.
 - [x] 4. Testing. Preserve suite discovery and behavior through the Vitest migration. Audit test cases and fixtures, add Worker integration tests and check parser properties.
-- [ ] 5. Architecture. Split `shared/slack/events.ts` into request handling, authentication, event routing and message coordination. Move Bluesky unfurl orchestration to `bluesky-unfurl/` and keep Slack transport centralized within one Worker.
+- [x] 5. Architecture. Split `shared/slack/events.ts` into request handling, authentication, event routing and message coordination. Move Bluesky unfurl orchestration to `bluesky-unfurl/` and keep Slack transport centralized within one Worker.
 - [ ] 6. Operations. Review storage consistency, safe native Cloudflare diagnostics and community onboarding.
 - [ ] 7. Final review. Audit correctness, test quality, complexity, performance and clean installation.
 
@@ -63,3 +63,11 @@ The first CI run passed. The beta Miniflare bundled with Wrangler pinned ws 8.21
 The karma tests now use a valid Slack ID for another user, check two users’ stored scores and count writes to the target’s score separately from leaderboard updates. In a disposable copy, ignoring the bot ID, returning zero for every score and applying repeated awards each failed the intended tests. All 278 unit cases passed after restoring the implementation.
 
 Help and greetings now exercise messages addressed to a different user with a valid Slack ID. In a disposable copy, allowing any user mention to trigger each feature failed its corresponding test. All 13 help and greeting cases passed after restoring the handlers.
+
+### Phase 5
+
+Slack requests, authentication, event routing and message coordination have separate owners. The Worker still acknowledges callbacks with `waitUntil`. Bluesky owns lookup, post validation and preview formatting. Slack transport stays in `messaging.ts`. Feature switches remain explicit, with no new packages or Worker bindings.
+
+Separated karma parsing and leaderboard presentation, link extraction, and lost-hours commands and topic formatting. Greetings, help and autoresponders return their reply directly. A regression test on the merged baseline showed that a self-award could skip a teammate mentioned earlier. Parsing each operator without sharing a regex cursor preserves the teammate’s award. The lost-hours error message now reflects the existing inclusive limit of 1000 hours.
+
+The baseline passed 282 tests. The refactor passed `pnpm check` with 313 tests across 15 files, simulated releases and a Worker dry run. In a disposable copy, tests caught seven changes affecting retries, deletion without an API token, bot filtering, repeated preview URLs, media selection, repeated karma and the singular hour in channel topics. All 310 unit cases passed after restoring the source. No live Slack, Bluesky or production operations ran.
