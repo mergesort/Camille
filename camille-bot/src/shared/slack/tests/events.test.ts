@@ -255,6 +255,31 @@ describe('signed feature dispatch', () => {
     expect(JSON.stringify(lines)).not.toContain('private response');
   });
 
+  test.each([
+    ['conversations.setTopic', 'uncertain'],
+    ['conversations.setPurpose', 'partial'],
+  ])('keeps HTTP diagnostics when %s fails during a lost-hours update', async (method, outcome) => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.endsWith(method)) return new Response('private response', { status: 503 });
+      return Response.json({
+        ok: true,
+        channel: { topic: { value: 'Cumulatively, 2 hours lost' } },
+      });
+    });
+    await handleSlackEvent(signedEvent({ ...message, text: '<#C12345678> +1' }), {
+      ...options,
+      config: { ...options.config, lostHoursChannelId: message.channel },
+      logger: new CloudflareLogger('test'),
+    });
+    const lines = log.mock.calls.map(([line]) => JSON.parse(line));
+    expect(lines).toContainEqual(
+      expect.objectContaining({ status: 503, errorType: 'SlackHttpError' }),
+    );
+    expect(lines).toContainEqual(expect.objectContaining({ outcome }));
+    expect(JSON.stringify(lines)).not.toContain('private response');
+  });
+
   test('drops arbitrary strings even under recognized diagnostic keys', () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     new CloudflareLogger('test').info('Metrics', {

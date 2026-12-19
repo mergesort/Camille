@@ -48,7 +48,7 @@ export async function processKarmaMessage(
 
   // Prepare response
   return {
-    response: formatKarmaResponse(results),
+    response: formatKarmaResponse(results, operations.length),
     operations,
     selfKarmaAttempt: selfKarmaAttempt || undefined,
   };
@@ -108,11 +108,7 @@ async function applyKarmaOperations(
 /**
  * Format a karma response message
  */
-function formatKarmaResponse(results: Map<string, KarmaData>): string {
-  if (results.size === 0) {
-    return 'I couldn’t confirm any karma changes. Check the scores before trying again.';
-  }
-
+function formatKarmaResponse(results: Map<string, KarmaData>, requested: number): string {
   const parts = [];
 
   for (const [userId, data] of results.entries()) {
@@ -121,6 +117,9 @@ function formatKarmaResponse(results: Map<string, KarmaData>): string {
     parts.push(message);
   }
 
+  if (results.size < requested) {
+    parts.push('I couldn’t confirm all the karma changes. Check the scores before trying again.');
+  }
   return parts.join(' ');
 }
 

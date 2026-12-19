@@ -1,3 +1,4 @@
+import { safeRetryReason } from '../logging/logger';
 import { readSlackCallback } from './authenticate';
 import type { SlackEventHandlerOptions } from './types';
 import { dispatch } from './dispatch';
@@ -19,7 +20,7 @@ export async function handleSlackEvent(
   const logger = options.logger.forEvent?.(id) ?? options.logger;
   logger.info('Authenticated Slack event', {
     retryNum: retry && /^\d{1,3}$/.test(retry) ? Number(retry) : null,
-    retryReason: reason,
+    retryReason: safeRetryReason(reason),
   });
 
   const start = Date.now();

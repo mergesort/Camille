@@ -213,7 +213,10 @@ async function updateChannelHours(
       });
     } catch (error) {
       if (error instanceof MissingScopeError || error instanceof SlackRejection) throw error;
-      logger.warn('Lost-hours topic write could not be confirmed');
+      logger.error(
+        'Lost-hours topic write could not be confirmed',
+        error instanceof Error ? error : undefined,
+      );
       return {
         status: ProcessingStatus.UNCERTAIN,
         response:
@@ -226,8 +229,11 @@ async function updateChannelHours(
         purpose: newTopic,
         token,
       });
-    } catch {
-      logger.warn('Lost-hours purpose write could not be confirmed');
+    } catch (error) {
+      logger.error(
+        'Lost-hours purpose write could not be confirmed',
+        error instanceof Error ? error : undefined,
+      );
       return {
         status: ProcessingStatus.PARTIAL,
         ...totals,

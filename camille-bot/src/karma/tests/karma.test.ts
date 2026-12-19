@@ -230,6 +230,7 @@ describe('Karma Module', () => {
       );
       expect(result.response).toContain('<@UAAAAA>');
       expect(result.response).not.toContain('<@U67890>');
+      expect(result.response).toContain('Check the scores before trying again');
       expect(mockLogger.debug).toHaveBeenCalledWith('Finished karma adjustments', {
         requestedCount: 2,
         appliedCount: 1,

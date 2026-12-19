@@ -37,6 +37,10 @@ const retryReasons = new Set([
   'too_many_redirects',
   'unknown_error',
 ]);
+export function safeRetryReason(reason: unknown) {
+  return typeof reason === 'string' && retryReasons.has(reason) ? reason : undefined;
+}
+
 const errorTypes = new Set([
   'TypeError',
   'SyntaxError',
@@ -93,8 +97,7 @@ export class CloudflareLogger implements Logger {
     }
     const outcome = meta?.['outcome'];
     if (typeof outcome === 'string' && outcomes.has(outcome)) logData['outcome'] = outcome;
-    const reason = meta?.['retryReason'];
-    if (typeof reason === 'string' && retryReasons.has(reason)) logData['retryReason'] = reason;
+    logData['retryReason'] = safeRetryReason(meta?.['retryReason']);
     if (error instanceof SlackHttpError) logData['status'] = error.status;
     if (typeof meta?.['threaded'] === 'boolean') logData['threaded'] = meta['threaded'];
     if (error) logData['errorType'] = errorTypes.has(error.name) ? error.name : 'Error';
