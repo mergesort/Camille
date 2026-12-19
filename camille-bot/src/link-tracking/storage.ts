@@ -84,15 +84,15 @@ export async function getLinkData(
   url: string,
   storage: KVStore,
   context?: {
-    current: { channel: string; ts: string };
+    current: { channel: string; ts: string; thread_ts?: string };
     accept: (share: LinkData) => Promise<boolean>;
   },
 ): Promise<LinkData | null> {
   const normalizedUrl = normalizeUrl(url);
   const prefix = linkEntryPrefix(normalizedUrl);
+  const current = context?.current;
   const currentKey =
-    context &&
-    linkEntryKey(normalizedUrl, context.current.channel, context.current.ts, SHARE_SUFFIX);
+    current && linkEntryKey(normalizedUrl, current.channel, current.ts, SHARE_SUFFIX);
   const deletedEntries = new Set<string>();
   let cursor: string | undefined;
 
@@ -112,9 +112,15 @@ export async function getLinkData(
       if (key === currentKey || !key.endsWith(SHARE_SUFFIX)) continue;
       if (deletedEntries.has(key.slice(0, -SHARE_SUFFIX.length))) continue;
       const share = await storage.get<LinkData>(key);
+      if (typeof share?.channelId !== 'string' || typeof share.messageId !== 'string') continue;
+      if (
+        current &&
+        share.channelId === current.channel &&
+        (share.thread_ts ?? share.messageId) === (current.thread_ts ?? current.ts)
+      )
+        continue;
       // Older hashes could group unrelated search terms or playback times.
-      if (typeof share?.url !== 'string' || normalizeUrl(share.url) !== normalizedUrl) continue;
-      if (typeof share.channelId !== 'string' || typeof share.messageId !== 'string') continue;
+      if (typeof share.url !== 'string' || normalizeUrl(share.url) !== normalizedUrl) continue;
       if (await storage.get<boolean>(deletionKey(share.channelId, share.messageId))) continue;
       if (!context || (await context.accept(share))) return share;
     }

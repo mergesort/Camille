@@ -95,7 +95,7 @@ async function processMessageLinksOnce(
 
   // Slack can display the same URL several ways. Only write each KV key once.
   const uniqueLinks = distinctLinks(linksFound);
-  const verify = sourceVerifier(message, options.readSource, storage, logger);
+  const verify = sourceVerifier(options.readSource, storage, logger);
   const responses = await Promise.all(
     [...uniqueLinks].map(async ([normalizedUrl, url], linkIndex) => {
       const meta = { linkIndex };
@@ -174,7 +174,6 @@ async function processMessageLinksOnce(
 }
 
 function sourceVerifier(
-  message: SlackMessage,
   readSource: LinkProcessingOptions['readSource'],
   storage: KVStore,
   logger: Logger,
@@ -183,11 +182,6 @@ function sourceVerifier(
   const sources = new Map<string, Promise<Set<string>>>();
   return async function verify(share: LinkData, url: string) {
     const { channelId: channel, messageId: ts } = share;
-    if (
-      channel === message.channel &&
-      (share.thread_ts ?? ts) === (message.thread_ts ?? message.ts)
-    )
-      return false;
     const key = channel + '\0' + ts;
     let source = sources.get(key);
     if (!source) {

@@ -267,9 +267,17 @@ describe('Link Tracking', () => {
       );
     });
 
-    test('skips the current thread while looking for another discussion', async () => {
+    test('finds another discussion even when the current thread’s deletion marker is unavailable', async () => {
       const storage = createMemoryStore();
       await processMessageLinks(original, storage, mockLogger, liveSource);
+      // Simulate a failure for the original post only. Other messages are readable.
+      await processMessageDeletion(original, mockKVStore, mockLogger);
+      const unavailable = mockKVStore.set.mock.calls[0]?.[0];
+      const get = storage.get;
+      storage.get = async <T>(key: string) => {
+        if (key === unavailable) throw new Error('Marker unavailable');
+        return get<T>(key);
+      };
       const other = { ...original, channel: 'COTHER', ts: '123456788.222222' };
       await processMessageLinks(other, storage, mockLogger, {
         ...liveSource,

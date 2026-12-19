@@ -135,3 +135,5 @@ Camille now selects the wording after she removes duplicate links. Three signed 
 Camille compares the channel and root timestamp before looking up a previous share in Slack. She can still point to a different conversation when the first match is in the current thread. A homepage with only tracking fields is skipped during extraction. Homepage sections such as `/#news` and `/#faq` now have separate keys. The old entries expire within a week.
 
 Six regression cases failed on b14a29d. The full gate passed 388 tests and a 30.40 KiB gzipped Worker dry run. The focused suites caught seven deliberate regressions in a temporary copy and passed all 224 tests after restoration. Slack calls were mocked.
+
+After merging #28, a regression test showed that a failed deletion lookup for a message in the current thread could hide a discussion elsewhere. Camille now skips those entries before checking deletion markers. The local gate passed 388 tests and a 30.44 KiB gzipped dry run. The focused tests caught eight deliberate regressions and passed all 224 cases after restoration.
