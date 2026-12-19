@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from 'vitest';
-import { getUserKarma, setUserKarma, updateUserKarma, getKarmaLeaderboard } from '../storage';
+import { getUserKarma, updateUserKarma, getKarmaLeaderboard } from '../storage';
 import { createMockStore } from '../../shared/storage/tests/mock-store';
 
 describe('Karma Storage', () => {
@@ -46,36 +46,18 @@ describe('Karma Storage', () => {
     });
   });
 
-  describe('setUserKarma', () => {
+  describe('updateUserKarma', () => {
     test('refuses unsafe totals before writing the score', async () => {
       mockStorage.get.mockResolvedValueOnce({ points: Number.MAX_SAFE_INTEGER });
       await expect(updateUserKarma(USER_1, 1, USER_2, mockStorage)).rejects.toThrow(
         'Invalid karma score',
       );
-      await expect(setUserKarma(USER_1, NaN, USER_2, mockStorage)).rejects.toThrow(
+      await expect(updateUserKarma(USER_1, NaN, USER_2, mockStorage)).rejects.toThrow(
         'Invalid karma score',
       );
       expect(mockStorage.set).not.toHaveBeenCalled();
     });
 
-    test('should store karma data for a user', async () => {
-      const points = 42;
-      const updatedBy = 'U98765';
-
-      await setUserKarma(USER_1, points, updatedBy, mockStorage);
-
-      expect(mockStorage.set).toHaveBeenCalledWith(
-        `karma:${USER_1}`,
-        expect.objectContaining({
-          points,
-          updatedBy,
-          lastUpdated: expect.any(String),
-        }),
-      );
-    });
-  });
-
-  describe('updateUserKarma', () => {
     test('should update karma points for a user', async () => {
       const initialKarma = { points: 5, lastUpdated: new Date().toISOString() };
       mockStorage.get.mockImplementation(async (key: string) => {

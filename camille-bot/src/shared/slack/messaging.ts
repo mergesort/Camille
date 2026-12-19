@@ -6,6 +6,7 @@ const resultSchema = v.object({
   ok: v.boolean(),
   error: optionalText,
   needed: optionalText,
+  message: v.optional(v.unknown()),
   user: v.optional(v.unknown()),
   channel: v.optional(v.unknown()),
 });
@@ -17,6 +18,12 @@ export { MissingScopeError } from './errors';
 
 export class SlackRejection extends Error {
   override name = 'SlackRejection';
+  constructor(
+    message: string,
+    readonly code?: string,
+  ) {
+    super(message);
+  }
 }
 
 async function slackRequest(
@@ -41,7 +48,34 @@ async function slackRequest(
   // Slack can report either error after applying a write, so the outcome is unknown.
   const message = operation + ': ' + error;
   if (error === 'internal_error' || error === 'fatal_error') throw new Error(message);
-  throw new SlackRejection(message);
+  throw new SlackRejection(message, error);
+}
+
+const sourceSchema = v.object({
+  ts: v.string(),
+  text: v.string(),
+  subtype: v.optional(v.string()),
+});
+
+// reactions.get addresses a single message, including a reply in a thread.
+export async function readSlackMessage(channel: string, timestamp: string, token: string) {
+  const query = new URLSearchParams({ channel, timestamp });
+  try {
+    const result = await slackRequest(
+      'reactions.get?' + query.toString(),
+      token,
+      'Failed to verify link source',
+      'reactions:read',
+    );
+    const message = v.parse(sourceSchema, result.message);
+    if (result.channel !== channel || message.ts !== timestamp)
+      throw new Error('Unexpected Slack message');
+    if (message.subtype === 'tombstone' || message.subtype === 'message_deleted') return null;
+    return message.text;
+  } catch (error) {
+    if (error instanceof SlackRejection && error.code === 'message_not_found') return null;
+    throw error;
+  }
 }
 
 export async function getSlackUserName(id: string, token: string) {
