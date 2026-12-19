@@ -749,7 +749,7 @@ describe('signed feature dispatch', () => {
     );
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(JSON.parse(fetchMock.mock.calls[0]?.[1].body).text).toBe(
-      "Here's a link with tracking parameters removed\n<https://x.com/user/status/1>",
+      "Here's a link with tracking parameters removed.\n<https://x.com/user/status/1>",
     );
     expect(options.storage.list).not.toHaveBeenCalled();
     expect(options.storage.get).not.toHaveBeenCalled();
@@ -817,7 +817,7 @@ describe('signed feature dispatch', () => {
     expect(JSON.parse(fetchMock.mock.calls[0]?.[1].body)).toEqual({
       channel: message.channel,
       thread_ts: message.ts,
-      text: "Here's a link with tracking parameters removed\n<https://x.com/user/status/1>",
+      text: "Here's a link with tracking parameters removed.\n<https://x.com/user/status/1>",
       unfurl_links: false,
       unfurl_media: false,
     });
@@ -878,7 +878,7 @@ describe('signed feature dispatch', () => {
     expect(reply.thread_ts).toBe(thread_ts);
     expect(reply.text).toContain('promote inclusivity');
     expect(reply.text.split('\n').slice(-3)).toEqual([
-      'Here are the links with tracking parameters removed',
+      'Here are the links with tracking parameters removed.',
       '<https://x.com/user/status/1>',
       '<https://youtu.be/abc?t=30&amp;list=foo>',
     ]);

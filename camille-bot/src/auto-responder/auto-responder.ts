@@ -42,8 +42,8 @@ export function processMessageForAutoResponse(
   if (links.length > 0) {
     const heading =
       links.length === 1
-        ? "Here's a link with tracking parameters removed"
-        : 'Here are the links with tracking parameters removed';
+        ? "Here's a link with tracking parameters removed."
+        : 'Here are the links with tracking parameters removed.';
     const targets = links.map((link) => `<${link.replace(/&/g, '&amp;')}>`);
     responses.push(`${heading}\n${targets.join('\n')}`);
   }

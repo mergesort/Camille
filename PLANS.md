@@ -127,4 +127,4 @@ The updated local gate passed 381 tests in 16 suites and the Worker dry run meas
 
 ### Clean link replies
 
-Camille now selects the wording after she removes duplicate links. Three signed Slack tests caught the old wording for one link, two copies of the same link and two distinct links. With the new wording, `pnpm check` passed all 381 tests and the Worker dry run. The tests used a mock Slack API.
+Camille now selects the wording after she removes duplicate links. Three signed Slack tests check the wording and final period for one link, two copies of the same link and two distinct links. With the new wording, `pnpm check` passed all 381 tests and the Worker dry run. The tests used a mock Slack API.
