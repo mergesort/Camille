@@ -59,6 +59,28 @@ describe('Lost Hours Processing', () => {
     };
   });
 
+  test('keeps the surrounding topic intact when a subtraction leaves one hour', async () => {
+    mockedGetSlackChannelInfo.mockResolvedValue({
+      topic: 'Team log. Cumulatively, 1,001 hours lost since 2017.',
+    });
+    mockedUpdateSlackChannelTopic.mockResolvedValue(undefined);
+    mockedUpdateSlackChannelDescription.mockResolvedValue(undefined);
+    const result = await processLostHoursMessage(
+      '<#C12345678> -= 1000',
+      'U12345',
+      LOST_HOURS_CHANNEL_ID,
+      mockLogger,
+      mockConfig,
+    );
+    expect(result.newHours).toBe(1);
+    expect(mockedUpdateSlackChannelTopic).toHaveBeenCalledWith(
+      expect.objectContaining({ topic: 'Team log. Cumulatively, 1 hour lost since 2017.' }),
+    );
+    expect(mockedUpdateSlackChannelDescription).toHaveBeenCalledWith(
+      expect.objectContaining({ purpose: 'Team log. Cumulatively, 1 hour lost since 2017.' }),
+    );
+  });
+
   test('should detect <#CHANNELID|lost-hours> += 5 pattern', async () => {
     const message = 'Just spent 5 hours debugging this issue <#C12345678|lost-hours> += 5';
     const userId = 'U12345';
