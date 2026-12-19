@@ -5,6 +5,8 @@
  */
 
 import { createHash } from 'node:crypto';
+import { removeTrackingParameters } from '../shared/links/tracking-parameters';
+import { parseWebUrl } from '../shared/links/url-utils';
 import type { KVStore } from '../shared/storage/kv-store';
 
 export const LINK_KEY_PREFIX = 'link:';
@@ -79,7 +81,8 @@ export async function recordLinkDeletion(
 
 // The key order puts the earliest message first and its deletion marker before its share.
 export async function getLinkData(url: string, storage: KVStore): Promise<LinkData | null> {
-  const prefix = linkEntryPrefix(normalizeUrl(url));
+  const normalizedUrl = normalizeUrl(url);
+  const prefix = linkEntryPrefix(normalizedUrl);
   const deletedEntries = new Set<string>();
   let cursor: string | undefined;
 
@@ -100,7 +103,9 @@ export async function getLinkData(url: string, storage: KVStore): Promise<LinkDa
         const entry = key.slice(0, -SHARE_SUFFIX.length);
         if (!deletedEntries.has(entry)) {
           const share = await storage.get<LinkData>(key);
-          if (share) return share;
+          // Older hashes could group unrelated search terms or playback times.
+          if (typeof share?.url === 'string' && normalizeUrl(share.url) === normalizedUrl)
+            return share;
         }
       }
     }
@@ -142,67 +147,12 @@ function sortableMessageId(messageId: string): string {
  * Normalize URL by removing tracking parameters and standardizing formats
  */
 export function normalizeUrl(url: string): string {
-  // First, clean any potential Slack formatting from URLs
-  url = url.replace(/[<>]/g, '').trim();
+  const target = url.replace(/[<>]/g, '').trim().split('|', 1)[0] ?? '';
+  const parsedUrl = parseWebUrl(target.replaceAll('&amp;', '&'));
+  if (!parsedUrl) return target.replace(/[.,;:!?]$/, '');
+  removeTrackingParameters(parsedUrl, 'history');
 
-  // Handle URLs with pipe format from Slack (e.g., http://example.com|example.com)
-  if (url.includes('|')) {
-    url = url.slice(0, url.indexOf('|'));
-  }
-
-  // Add protocol if not present for parsing purposes
-  let parsableUrl = url;
-  if (!parsableUrl.startsWith('http://') && !parsableUrl.startsWith('https://')) {
-    parsableUrl = 'https://' + parsableUrl;
-  }
-
-  try {
-    const parsedUrl = new URL(parsableUrl);
-
-    // Always set protocol to https for consistent normalization
-    parsedUrl.protocol = 'https:';
-
-    // Remove tracking parameters
-    const paramsToRemove = [
-      'utm_source',
-      'utm_medium',
-      'utm_campaign',
-      'utm_term',
-      'utm_content',
-      'utm_id',
-      's',
-      't',
-    ];
-
-    const params = parsedUrl.searchParams;
-    paramsToRemove.forEach((param) => {
-      if (params.has(param)) {
-        params.delete(param);
-      }
-    });
-
-    // Normalize hostname (remove 'www.' prefix if present)
-    let hostname = parsedUrl.hostname;
-    if (hostname.startsWith('www.')) {
-      hostname = hostname.substring(4);
-    }
-
-    // Normalize path
-    let pathname = parsedUrl.pathname;
-
-    // Handle trailing slashes - for bare domains, we want to remove them
-    if (pathname === '/') {
-      pathname = '';
-    }
-
-    // For storage key purposes, construct a URL without protocol
-    const pathAndParams = pathname + (parsedUrl.search || '');
-    const normalizedUrl = hostname + pathAndParams;
-
-    return normalizedUrl;
-  } catch {
-    // If URL parsing fails, try to clean it as best we can
-    // Remove any trailing punctuation that might have been captured
-    return url.replace(/[.,;:!?]$/, '');
-  }
+  // Keep existing KV identities independent of scheme, www, fragments and a root slash.
+  const hostname = parsedUrl.hostname.replace(/^www\./, '');
+  return hostname + (parsedUrl.pathname === '/' ? '' : parsedUrl.pathname) + parsedUrl.search;
 }

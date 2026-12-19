@@ -50,14 +50,6 @@ export const MESSAGE_LINK_REGEX =
   /<([^<>|\s]+)(?:\|[^<>]*)?>|(?:^|[\s(["'“‘])((?:https?:\/\/)?[\w.-]+\.[a-z]+[/?][^\s<>|`"]*)/gi;
 
 /**
- * Slack formatted URL regex pattern
- * Matches URLs formatted by Slack as <URL> or <URL|text>
- * This is the preferred pattern for link detection in Slack messages
- */
-export const SLACK_FORMATTED_URL_REGEX =
-  /<((?:https?:\/\/)?(?:www\.)?[-a-zA-Z0-9@:%._+~#=]{1,256}\.[a-zA-Z0-9()]{1,63}\b(?:[-a-zA-Z0-9()@:%_+.~#?&//=]*))[^>]*>/gi;
-
-/**
  * Comprehensive URL regex pattern
  * Matches URLs with or without protocols (http/https/www)
  * Handles various TLDs and subdomains

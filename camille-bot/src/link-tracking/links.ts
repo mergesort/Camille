@@ -14,18 +14,32 @@ import {
   recordLinkDeletion,
   storeLink,
 } from './storage';
-import { stripSlackCode, SLACK_FORMATTED_URL_REGEX } from '../shared/regex/patterns';
-import { isBareDomainUrl } from '../shared/links/url-utils';
+import { parseWebUrl } from '../shared/links/url-utils';
+import { extractLinks } from './extract-links';
 
 // Hosts that are allowlisted and shouldn't trigger "previously shared" notifications
-export const ALLOWLISTED_HOSTS = [
+const ALLOWLISTED_HOSTS = [
   'apple.com',
   'developer.apple.com',
   'iosdevelopers.slack.com',
   'iosfolks.com',
   'mlb.tv',
-  'youtube.com/watch?v=dQw4w9WgXcQ',
 ];
+
+function distinctLinks(urls: string[]) {
+  return new Map(urls.map((url) => [normalizeUrl(url), url]));
+}
+
+function suppressContext(normalizedUrl: string) {
+  const url = parseWebUrl(normalizedUrl);
+  if (!url) return false;
+  return (
+    ALLOWLISTED_HOSTS.includes(url.hostname) ||
+    (url.hostname === 'youtube.com' &&
+      url.pathname === '/watch' &&
+      url.searchParams.get('v') === 'dQw4w9WgXcQ')
+  );
+}
 
 // Interface for link processing result
 export interface LinkProcessingResult {
@@ -85,18 +99,16 @@ async function processMessageLinksOnce(
   if (!linksFound.length) return { linksFound };
 
   // Slack can display the same URL several ways. Only write each KV key once.
-  const uniqueLinks = new Map(linksFound.map((url) => [normalizeUrl(url), url]));
+  const uniqueLinks = distinctLinks(linksFound);
   const responses = await Promise.all(
     [...uniqueLinks].map(async ([normalizedUrl, url], linkIndex) => {
       const meta = { linkIndex };
-      const needsContext =
-        !options.suppressContextResponse &&
-        !ALLOWLISTED_HOSTS.some((host) => normalizedUrl.startsWith(host));
+      const needsContext = !options.suppressContextResponse && !suppressContext(normalizedUrl);
 
       // History is optional. Without the message's own state we can't safely write or reply.
       const [processed, history] = await Promise.allSettled([
-        hasProcessedLinkShare(normalizedUrl, message.channel, message.ts, storage),
-        needsContext ? getLinkData(normalizedUrl, storage) : null,
+        hasProcessedLinkShare(url, message.channel, message.ts, storage),
+        needsContext ? getLinkData(url, storage) : null,
       ]);
       if (processed.status === 'rejected') {
         logger.error(
@@ -113,7 +125,7 @@ async function processMessageLinksOnce(
 
       try {
         const stored = await storeLink(
-          normalizedUrl,
+          url,
           {
             url,
             channelId: message.channel,
@@ -184,38 +196,16 @@ function formatLinkContext(message: LinkMessage, previous: LinkData): string | u
   return `:camille-hi-there: That link is also being discussed in${reference} in ${location}`;
 }
 
-function extractLinks(text: string): string[] {
-  const links = new Set<string>();
-  for (const [, url] of stripSlackCode(text).matchAll(SLACK_FORMATTED_URL_REGEX)) {
-    if (url && !url.startsWith('@') && !url.startsWith('#') && isIntentionalLink(url)) {
-      links.add(url);
-    }
-  }
-  return [...links];
-}
-
-function isIntentionalLink(url: string): boolean {
-  if (isBareDomainUrl(url)) return false;
-
-  const [domain = '', ...path] = url.split('/');
-  if (path.some((part) => part.trim())) return true;
-  if (url.includes('?') && url.includes('=')) return true;
-  if (url.split('#')[1]) return true;
-
-  const parts = domain.split('.');
-  return (parts.length > 2 && parts[0]?.toLowerCase() !== 'www') || /:\d+$/.test(domain);
-}
-
 export async function processMessageDeletion(
   message: Pick<LinkMessage, 'channel' | 'text' | 'ts'>,
   storage: KVStore,
   logger: Logger,
 ): Promise<void> {
-  const urls = new Set(extractLinks(message.text).map(normalizeUrl));
+  const urls = distinctLinks(extractLinks(message.text));
   logger.debug('Processing deleted message links', { linkCount: urls.size });
   let deletedCount = 0;
   await Promise.all(
-    [...urls].map(async (url, linkIndex) => {
+    [...urls.values()].map(async (url, linkIndex) => {
       try {
         await recordLinkDeletion(url, message.channel, message.ts, storage);
         deletedCount++;
