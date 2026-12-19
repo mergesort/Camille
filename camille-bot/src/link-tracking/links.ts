@@ -1,3 +1,4 @@
+import type { SlackMessage } from '../shared/slack/types';
 /**
  * Link Tracking
  *
@@ -14,31 +15,33 @@ import {
   recordLinkDeletion,
   storeLink,
 } from './storage';
-import { stripSlackCode, SLACK_FORMATTED_URL_REGEX } from '../shared/regex/patterns';
-import { isBareDomainUrl } from '../shared/links/url-utils';
+import { parseWebUrl } from '../shared/links/url-utils';
+import { extractLinks } from './extract-links';
 
 // Hosts that are allowlisted and shouldn't trigger "previously shared" notifications
-export const ALLOWLISTED_HOSTS = [
+const ALLOWLISTED_HOSTS = [
   'apple.com',
   'developer.apple.com',
   'iosdevelopers.slack.com',
   'iosfolks.com',
   'mlb.tv',
-  'youtube.com/watch?v=dQw4w9WgXcQ',
 ];
+
+function suppressContext(normalizedUrl: string) {
+  const url = parseWebUrl(normalizedUrl);
+  if (!url) return false;
+  return (
+    ALLOWLISTED_HOSTS.includes(url.hostname) ||
+    (url.hostname === 'youtube.com' &&
+      url.pathname === '/watch' &&
+      url.searchParams.get('v') === 'dQw4w9WgXcQ')
+  );
+}
 
 // Interface for link processing result
 export interface LinkProcessingResult {
   linksFound: string[];
   response?: string | undefined;
-}
-
-interface LinkMessage {
-  text: string;
-  ts: string;
-  channel: string;
-  user: string;
-  thread_ts?: string;
 }
 
 interface LinkProcessingOptions {
@@ -51,7 +54,7 @@ const activeMessageProcessing = new Map<string, Promise<LinkProcessingResult>>()
  * Process message for links and provide context if they've been shared before
  */
 export async function processMessageLinks(
-  message: LinkMessage,
+  message: SlackMessage,
   storage: KVStore,
   logger: Logger,
   options: LinkProcessingOptions = {},
@@ -75,7 +78,7 @@ export async function processMessageLinks(
 }
 
 async function processMessageLinksOnce(
-  message: LinkMessage,
+  message: SlackMessage,
   storage: KVStore,
   logger: Logger,
   options: LinkProcessingOptions,
@@ -89,9 +92,7 @@ async function processMessageLinksOnce(
   const responses = await Promise.all(
     [...uniqueLinks].map(async ([normalizedUrl, url], linkIndex) => {
       const meta = { linkIndex };
-      const needsContext =
-        !options.suppressContextResponse &&
-        !ALLOWLISTED_HOSTS.some((host) => normalizedUrl.startsWith(host));
+      const needsContext = !options.suppressContextResponse && !suppressContext(normalizedUrl);
 
       // History is optional. Without the message's own state we can't safely write or reply.
       const [processed, history] = await Promise.allSettled([
@@ -166,7 +167,7 @@ async function processMessageLinksOnce(
   return { linksFound, response: [...context].join('\n') || undefined };
 }
 
-function formatLinkContext(message: LinkMessage, previous: LinkData): string | undefined {
+function formatLinkContext(message: SlackMessage, previous: LinkData): string | undefined {
   const { channelId, messageId, thread_ts, userId } = previous;
   const sameChannel = channelId === message.channel;
   if (sameChannel && messageId === message.ts) return;
@@ -184,30 +185,8 @@ function formatLinkContext(message: LinkMessage, previous: LinkData): string | u
   return `:camille-hi-there: That link is also being discussed in${reference} in ${location}`;
 }
 
-function extractLinks(text: string): string[] {
-  const links = new Set<string>();
-  for (const [, url] of stripSlackCode(text).matchAll(SLACK_FORMATTED_URL_REGEX)) {
-    if (url && !url.startsWith('@') && !url.startsWith('#') && isIntentionalLink(url)) {
-      links.add(url);
-    }
-  }
-  return [...links];
-}
-
-function isIntentionalLink(url: string): boolean {
-  if (isBareDomainUrl(url)) return false;
-
-  const [domain = '', ...path] = url.split('/');
-  if (path.some((part) => part.trim())) return true;
-  if (url.includes('?') && url.includes('=')) return true;
-  if (url.split('#')[1]) return true;
-
-  const parts = domain.split('.');
-  return (parts.length > 2 && parts[0]?.toLowerCase() !== 'www') || /:\d+$/.test(domain);
-}
-
 export async function processMessageDeletion(
-  message: Pick<LinkMessage, 'channel' | 'text' | 'ts'>,
+  message: Pick<SlackMessage, 'channel' | 'text' | 'ts'>,
   storage: KVStore,
   logger: Logger,
 ): Promise<void> {

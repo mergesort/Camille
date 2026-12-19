@@ -10,6 +10,8 @@ Camille Bot is a Slack bot that helps with community management tasks such as mo
 camille-bot/
 ├── src/                  # Source code
 │   ├── index.ts          # Main entry point
+│   ├── bluesky-unfurl/   # Bluesky post lookup and Slack previews
+│   ├── greetings/        # Replies to direct greetings
 │   ├── karma/            # Karma tracking functionality
 │   ├── link-tracking/    # Link tracking functionality
 │   ├── help/             # Help command implementation
@@ -28,6 +30,14 @@ camille-bot/
 
 ```
 
+### Following a Slack message
+
+The Worker routes Slack requests to `shared/slack/events.ts`. The handler calls `authenticate.ts` to check the signature over the original bytes, parse the envelope and verify the workspace. URL challenges end there. For event callbacks, the handler passes the work to `waitUntil` and acknowledges Slack immediately.
+
+`dispatch.ts` checks the event fields and ignores bot messages. It sends deletions to link tracking, shared links to `bluesky-unfurl/` and regular messages to `message.ts`. Help gets an ephemeral reply. Other enabled features can run concurrently, so a failed greeting won’t prevent a link from being saved. All outbound Slack requests go through `messaging.ts`.
+
+To add a message feature, keep parsing and decisions in its feature folder. Add the switch to `vars.FEATURES`, the feature type and test fixture, then gate the handler and any help text together. Test the feature in its own folder and exercise dispatch with a signed Slack event.
+
 ### Technology Stack
 - **Runtime**: Cloudflare Workers
 - **Language**: TypeScript
@@ -36,6 +46,8 @@ camille-bot/
 - **Development**: Wrangler & ngrok for local testing
 
 ## Key Features
+
+Camille recognizes Slack mentions with or without display labels. Put example commands in inline code or fenced code blocks to keep Camille from acting on them. Send `@camille leaderboard` as a standalone message.
 
 ### Karma System
 The karma system allows community members to give or take points from each other:
@@ -51,7 +63,11 @@ The karma system allows community members to give or take points from each other
   - Positive messages for karma increases (e.g., "You rock @user! Now at 5 camillecoins.")
   - Negative messages for karma decreases (e.g., "Tssss @user. Dropped your karma to 3.")
   - Proper "camillecoin/camillecoins" pluralization
-- **Hacking**: Users are prevented from giving themselves karma
+Camille skips self-awards and applies at most one change per recipient, even when the same message mentions several people.
+
+### Bluesky previews
+
+Each distinct Bluesky post URL in a shared link event gets one lookup. Camille sends the available previews together. If a post is blocked, missing or malformed, other posts can still appear.
 
 ### Link Tracking
 Tracks shared links and provides context when links are reshared:
@@ -59,7 +75,7 @@ Tracks shared links and provides context when links are reshared:
 - Detects URLs in messages
 - Normalizes URLs to ensure consistent storage (http/https, www prefixes, trailing slashes)
 - Stores link sharing context (user, channel, message timestamp)
-- Provides cross-channel link notifications
+- Provides cross-channel link notifications. Exceptions match exact hostnames or a specific YouTube video ID. Other sites with similar names still get notifications.
 - Creates proper Slack permalinks to original messages
 - Handles message deletions to clean up stale link references
 - Thread-aware link tracking
@@ -133,9 +149,9 @@ Camille acknowledges callbacks while the Worker finishes processing them with `w
 
 Shares and deletions have separate message-specific `link:<url-hash>:` keys. A share expires one week after the Slack message was posted, even if a retry writes it later. Deletion markers last a week from deletion. History starts fresh when this version is deployed. Camille ignores old `link:<normalized-url>` records and leaves them to expire within a week of their last write. When Slack marks a retry, Camille can finish recording the link without posting another context reply. KV is eventually consistent, so another Worker may briefly see an older result.
 
-The karma leaderboard uses stored scores. An empty leaderboard and a storage failure produce different replies. Karma totals and lost-hours updates still use read-modify-write operations. Concurrent increments can overwrite one another and repeated events can count twice.
+Karma ignores malformed amounts like `+= 1.2.3`. It drops the fractional part of a valid amount and caps each change at 10 points. The karma leaderboard uses stored scores. An empty leaderboard and a storage failure produce different replies. Karma totals and lost-hours updates still use read-modify-write operations. Concurrent increments can overwrite one another and repeated events can count twice.
 
-For lost hours, the topic holds the total. If the topic changed but the purpose update failed, correct the purpose without repeating the command. If Slack didn’t confirm the topic update, check the topic before retrying.
+For lost hours, the topic holds the total. Write it as `1286.5` or `1,286.5`. Commands accept positive decimal amounts up to 1000, including `+= 1,000`. Separate any explanation from the amount with a space. Camille checks the whole amount before reading the topic and keeps decimal totals exact across updates. Camille leaves the topic and purpose alone if the commas are misplaced. If the topic changed but the purpose update failed, correct the purpose without repeating the command. If Slack didn’t confirm the topic update, check the topic before retrying.
 
 ## Environment Variables
 The following environment variables are required:

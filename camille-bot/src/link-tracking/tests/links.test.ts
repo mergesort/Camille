@@ -101,6 +101,23 @@ describe('Link Tracking', () => {
     };
     const reshare = { ...original, ts: '123456789.123456', user: 'U12345' };
 
+    test('keeps the entire Slack target distinct from a shorter URL', async () => {
+      const storage = createMemoryStore();
+      const url = "https://example.org/docs/it's-here";
+      const first = await processMessageLinks(
+        { ...original, text: `<${url}|Read>` },
+        storage,
+        mockLogger,
+      );
+      expect(first.linksFound).toEqual([url]);
+      const shorter = await processMessageLinks(
+        { ...reshare, text: '<https://example.org/docs/it>' },
+        storage,
+        mockLogger,
+      );
+      expect(shorter.response).toBeUndefined();
+    });
+
     test('a repeated delivery does not write or reply twice', async () => {
       const storage = createMemoryStore();
       await processMessageLinks(original, storage, mockLogger);
@@ -178,17 +195,31 @@ describe('Link Tracking', () => {
       expect(result.response).toContain('previously shared in this thread by <@U54321>');
     });
 
-    test('stores allowlisted links without looking up or sending context', async () => {
-      const storage = createMemoryStore();
-      const list = vi.spyOn(storage, 'list');
-      const text = '<https://apple.com/iphone>';
-      await processMessageLinks({ ...original, text }, storage, mockLogger);
-      const result = await processMessageLinks({ ...reshare, text }, storage, mockLogger);
-      expect(result.linksFound).toEqual(['https://apple.com/iphone']);
-      expect(result.response).toBeUndefined();
-      expect(storage.entries).toHaveLength(2);
-      expect(list).not.toHaveBeenCalled();
-    });
+    test.each(['apple.com.example.org/docs', 'youtube.com/watch?v=dQw4w9WgXcQextra'])(
+      'shows context for an allowlist lookalike %s',
+      async (path) => {
+        const storage = createMemoryStore();
+        const text = '<https://' + path + '>';
+        await processMessageLinks({ ...original, text }, storage, mockLogger);
+        const result = await processMessageLinks({ ...reshare, text }, storage, mockLogger);
+        expect(result.response).toContain('123456788111111');
+      },
+    );
+
+    test.each(['https://apple.com/iphone', 'https://www.youtube.com/watch?list=abc&v=dQw4w9WgXcQ'])(
+      'stores %s without looking up or sending context',
+      async (url) => {
+        const storage = createMemoryStore();
+        const list = vi.spyOn(storage, 'list');
+        const text = '<' + url + '>';
+        await processMessageLinks({ ...original, text }, storage, mockLogger);
+        const result = await processMessageLinks({ ...reshare, text }, storage, mockLogger);
+        expect(result.linksFound).toEqual([url]);
+        expect(result.response).toBeUndefined();
+        expect(storage.entries).toHaveLength(2);
+        expect(list).not.toHaveBeenCalled();
+      },
+    );
 
     describe('Link Extraction', () => {
       test.each([

@@ -6,36 +6,33 @@
 
 import type { Logger } from '../shared/logging/logger';
 import type { Config } from '../shared/config/config';
+import { matchesBotMention, USER_MENTION } from '../shared/slack/text';
+
+const HELP = new RegExp(String.raw`^${USER_MENTION.source}\s+help$`, 'i');
 
 /**
  * Process a message for help command
  */
-export async function processHelpCommand(
+export function processHelpCommand(
   message: string,
   logger: Logger,
   config: Config,
-): Promise<{ response?: string }> {
+): string | undefined {
   logger.debug('Checking for help command');
-
-  const helpCommandRegex = config.slackBotId
-    ? new RegExp(`^<@${config.slackBotId}(?:\\|[^>]+)?>\\s+help$`, 'i')
-    : /^<@[A-Z0-9]+(?:\|[^>]+)?>\s+help$/i;
 
   if (!config.slackBotId) {
     logger.warn('No bot ID provided, using generic help command regex');
   }
 
   // Check if this is a help command directed at our bot
-  if (!helpCommandRegex.test(message)) {
-    return {};
+  if (!matchesBotMention(HELP.exec(message)?.[1], config.slackBotId)) {
+    return;
   }
 
   logger.info('Help command detected');
 
   // Return the help message
-  return {
-    response: formatHelpMessage(config),
-  };
+  return formatHelpMessage(config);
 }
 
 function formatHelpMessage({ features, lostHoursChannelId }: Config): string {
@@ -69,6 +66,7 @@ function formatHelpMessage({ features, lostHoursChannelId }: Config): string {
 • \`#lost-hours +N\` - Add N hours to the lost hours counter
 • \`#lost-hours -N\` - Subtract N hours from the counter
 • \`#lost-hours += N\` or \`#lost-hours -= N\` - Alternative syntax
+• Use a positive number up to 1000, such as 0.5 or 1,000.
 • Works from any channel in the workspace`);
   sections.push(`*Help*
 • \`@camille help\` - Show this help message`);
