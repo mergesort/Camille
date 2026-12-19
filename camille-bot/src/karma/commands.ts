@@ -1,4 +1,24 @@
-import { KARMA_OPERATION } from '../shared/regex/patterns';
+import { matchesBotMention, USER_MENTION } from '../shared/slack/text';
+
+const query = new RegExp(String.raw`${USER_MENTION.source}\s+karma\s+${USER_MENTION.source}`, 'gi');
+const leaderboard = new RegExp(String.raw`^${USER_MENTION.source}\s+leaderboard$`, 'i');
+// Capture the entire operand so malformed decimals cannot become smaller writes.
+const KARMA_OPERATION = new RegExp(
+  String.raw`${USER_MENTION.source}\s*(\+{2,}|-{2,}|[+-]=\s*\d[^\s<>]*)`,
+  'g',
+);
+
+export function parseKarmaRequest(message: string, botId: string | undefined) {
+  const text = message.trim();
+  // A score query takes precedence over operators following the target.
+  for (const [, recipient, targetUserId] of text.matchAll(query)) {
+    if (targetUserId && matchesBotMention(recipient, botId))
+      return { kind: 'score', targetUserId } as const;
+  }
+  if (matchesBotMention(leaderboard.exec(text)?.[1], botId))
+    return { kind: 'leaderboard' } as const;
+  return undefined;
+}
 
 export interface KarmaOperation {
   targetUserId: string;

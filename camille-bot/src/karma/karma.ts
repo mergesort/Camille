@@ -3,8 +3,7 @@ import type { KVStore } from '../shared/storage/kv-store';
 import type { Config } from '../shared/config/config';
 import type { KarmaData } from './storage';
 import { updateUserKarma, getUserKarma } from './storage';
-import { createKarmaQueryRegex, createLeaderboardRegex } from '../shared/regex/patterns';
-import { parseKarmaOperations, type KarmaOperation } from './commands';
+import { parseKarmaRequest, parseKarmaOperations, type KarmaOperation } from './commands';
 import { handleLeaderboardRequest } from './leaderboard';
 
 /**
@@ -26,39 +25,16 @@ export async function processKarmaMessage(
     botId: config?.slackBotId || 'none',
   });
 
-  const karmaQueryRegex = config ? createKarmaQueryRegex(config.slackBotId) : null;
-  const leaderboardRegex = config ? createLeaderboardRegex(config.slackBotId) : null;
-
-  // Check if this is a karma query directed at our bot
-  const karmaQueryMatch = karmaQueryRegex?.exec(message);
-  if (karmaQueryRegex && karmaQueryMatch?.[1]) {
-    logger.debug('Karma query regex test result', {
-      matches: true,
-      regex: karmaQueryRegex.toString(),
-    });
-
-    const targetUserId = karmaQueryMatch[1];
-    logger.debug('Karma query detected', {
-      targetUserId,
-    });
-    return await handleKarmaQuery(targetUserId, storage, logger);
-  } else {
-    logger.debug('Message did not match karma query regex', {
-      regex: karmaQueryRegex?.toString() || 'regex not initialized',
-    });
+  const request = config ? parseKarmaRequest(message, config.slackBotId) : undefined;
+  if (request?.kind === 'score') {
+    logger.debug('Karma query detected', { targetUserId: request.targetUserId });
+    return await handleKarmaQuery(request.targetUserId, storage, logger);
   }
-
-  // Check if this is a leaderboard request directed at our bot
-  if (leaderboardRegex?.test(message)) {
-    logger.debug('Leaderboard request detected', {
-      regex: leaderboardRegex.toString(),
-    });
+  if (request?.kind === 'leaderboard') {
+    logger.debug('Leaderboard request detected');
     return await handleLeaderboardRequest(storage, logger, config?.slackApiToken);
-  } else {
-    logger.debug('Message did not match leaderboard regex', {
-      regex: leaderboardRegex?.toString() || 'regex not initialized',
-    });
   }
+  logger.debug('Checking message for karma adjustments');
 
   const { operations, selfKarmaAttempt } = parseKarmaOperations(message, userId);
 

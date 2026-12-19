@@ -1,17 +1,17 @@
 import type Big from 'big.js';
 import { hourUnit, parseHours } from './hours';
-import {
-  createLostHoursIncrementRegex,
-  createLostHoursMalformedNegativeRegex,
-} from '../shared/regex/patterns';
+import { CHANNEL_MENTION } from '../shared/slack/text';
+
+const adjustment = new RegExp(String.raw`${CHANNEL_MENTION.source}\s*([+-])=?\s*(\d\S*)`, 'g');
+const negative = new RegExp(String.raw`${CHANNEL_MENTION.source}\s*[+-]=\s*-\s*\d`, 'g');
 
 export function parseLostHoursCommand(text: string, channel: string) {
-  if (createLostHoursMalformedNegativeRegex(channel).test(text))
-    return { kind: 'negative' } as const;
-  const match = createLostHoursIncrementRegex(channel).exec(text);
-  if (!match?.[1] || !match[2]) return { kind: 'no_match' } as const;
-  const operator = match[1];
-  const amount = parseHours(match[2].replace(/[.,!?;:]$/, ''));
+  const forChannel = (match: RegExpMatchArray) => match[1] === channel;
+  if ([...text.matchAll(negative)].some(forChannel)) return { kind: 'negative' } as const;
+  const match = [...text.matchAll(adjustment)].find(forChannel);
+  if (!match?.[2] || !match[3]) return { kind: 'no_match' } as const;
+  const operator = match[2];
+  const amount = parseHours(match[3].replace(/[.,!?;:]$/, ''));
   if (!amount || amount.lte(0) || amount.gt(1000)) {
     return { kind: 'invalid', operator } as const;
   }

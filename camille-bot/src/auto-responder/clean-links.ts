@@ -1,5 +1,6 @@
 import { isBareDomainUrl, parseWebUrl } from '../shared/links/url-utils';
-import { MESSAGE_LINK_REGEX, stripSlackCode } from '../shared/regex/patterns';
+import { MESSAGE_LINK_REGEX } from '../shared/regex/patterns';
+import { stripSlackCode } from '../shared/slack/text';
 
 // Brave's clean URL rules are the main source for this list. Check them for updates.
 // https://github.com/brave/adblock-lists/blob/master/brave-lists/clean-urls.json

@@ -1,3 +1,4 @@
+import { stripSlackCode } from './text';
 import { processKarmaMessage } from '../../karma';
 import { processMessageLinks } from '../../link-tracking';
 import { processHelpCommand } from '../../help';
@@ -13,7 +14,9 @@ export async function handleMessage(
   token: string,
   retry: boolean,
 ) {
-  const { channel, user, text, ts, thread_ts: thread } = message;
+  const { channel, user, ts, thread_ts: thread } = message;
+  // Keep a boundary so removing code cannot join a mention to an unrelated operator.
+  const text = stripSlackCode(message.text, '…');
   const { features } = config;
   const reply = { channel, token, thread_ts: thread || ts };
 
@@ -53,7 +56,7 @@ export async function handleMessage(
   if (features.cleanLinks || features.inclusiveLanguage)
     tasks.push(
       attempt('Failed to send auto-response', async () => {
-        const response = processMessageForAutoResponse(text, user, logger, features);
+        const response = processMessageForAutoResponse(message.text, user, logger, features);
         if (response) {
           await sendSlackMessage({
             ...reply,

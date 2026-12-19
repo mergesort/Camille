@@ -47,6 +47,8 @@ To add a message feature, keep parsing and decisions in its feature folder. Add 
 
 ## Key Features
 
+Camille recognizes Slack mentions with or without display labels. Put example commands in inline code or fenced code blocks to keep Camille from acting on them. Send `@camille leaderboard` as a standalone message.
+
 ### Karma System
 The karma system allows community members to give or take points from each other:
 
@@ -73,7 +75,7 @@ Tracks shared links and provides context when links are reshared:
 - Detects URLs in messages
 - Normalizes URLs to ensure consistent storage (http/https, www prefixes, trailing slashes)
 - Stores link sharing context (user, channel, message timestamp)
-- Provides cross-channel link notifications
+- Provides cross-channel link notifications. Exceptions match exact hostnames or a specific YouTube video ID. Other sites with similar names still get notifications.
 - Creates proper Slack permalinks to original messages
 - Handles message deletions to clean up stale link references
 - Thread-aware link tracking

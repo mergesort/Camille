@@ -12,6 +12,20 @@ import { createHash } from 'node:crypto';
 
 describe('Link Tracking Storage', () => {
   describe('normalizeUrl', () => {
+    test('Slack labels and tracking parameters do not change a shared link’s identity', async () => {
+      await fc.assert(
+        fc.property(fc.string(), fc.nat(), (term, campaign) => {
+          const url = new URL('https://www.example.org/search');
+          url.searchParams.set('q', term);
+          const target = url.href;
+          url.searchParams.set('utm_source', String(campaign));
+          const normalized = normalizeUrl(`<${url.href}|Search>`);
+          expect(normalized).toBe(normalizeUrl(target));
+          expect(new URL('https://' + normalized).searchParams.get('q')).toBe(term);
+        }),
+      );
+    });
+
     test('should handle URLs with protocols', () => {
       expect(normalizeUrl('https://www.google.com')).toBe('google.com');
       expect(normalizeUrl('http://www.google.com')).toBe('google.com');

@@ -1,3 +1,4 @@
+import { matchesBotMention, USER_MENTION } from '../shared/slack/text';
 import type { Logger } from '../shared/logging/logger';
 import type { Config } from '../shared/config/config';
 
@@ -13,8 +14,10 @@ export function processGreeting(
   logger.debug('Processing message for greetings', { userId });
   if (
     !config.slackBotId ||
-    !messageText.includes(`<@${config.slackBotId}>`) ||
-    !GREETING.test(messageText)
+    !GREETING.test(messageText) ||
+    ![...messageText.matchAll(USER_MENTION)].some((mention) =>
+      matchesBotMention(mention[1], config.slackBotId),
+    )
   )
     return;
   logger.info('Detected greeting to bot', { userId });

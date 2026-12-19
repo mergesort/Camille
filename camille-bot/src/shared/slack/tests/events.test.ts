@@ -61,6 +61,21 @@ describe('signed feature dispatch', () => {
     fetchMock.mockImplementation(async () => Response.json({ ok: true }));
   });
 
+  test.each([
+    '<@U12345678> leaderboards',
+    '<#C98765432|lost-hours> += 2',
+    '<@U34567890> += 1`example`2',
+    '<@U34567890> `example` ++',
+    'Try `<@U34567890> ++`',
+    '```\n<#C12345678|lost-hours> += 2\n```',
+    '`hi <@U12345678>` and `hey guys`',
+  ])('does not perform Slack or storage work for %s', async (text) => {
+    await postMessage({ text });
+    expect(options.storage.get).not.toHaveBeenCalled();
+    expect(options.storage.set).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   function signedEvent(event: object, headers = {}) {
     return createSignedRequest(
       JSON.stringify({ type: 'event_callback', team_id: options.config.slackCommunityId, event }),
@@ -362,9 +377,9 @@ describe('signed feature dispatch', () => {
     expect(replies[1].thread_ts).toBe('1700000000.123456');
   });
 
-  test('a failed wave does not prevent a threaded greeting', async () => {
+  test('a labeled bot mention gets a threaded greeting even when the wave fails', async () => {
     fetchMock.mockRejectedValueOnce(new Error('offline'));
-    await dispatchMessage({ text: 'hello <@U12345678>' });
+    await dispatchMessage({ text: 'hello <@U12345678|camille>' });
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(fetchMock.mock.calls[0]?.[0]).toBe('https://slack.com/api/reactions.add');
     expect(JSON.parse(fetchMock.mock.calls[0]?.[1].body)).toEqual({

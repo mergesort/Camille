@@ -1,4 +1,5 @@
-import { stripSlackCode, MESSAGE_LINK_REGEX } from '../shared/regex/patterns';
+import { MESSAGE_LINK_REGEX } from '../shared/regex/patterns';
+import { stripSlackCode } from '../shared/slack/text';
 import { isBareDomainUrl, parseWebUrl } from '../shared/links/url-utils';
 
 export function extractLinks(text: string): string[] {

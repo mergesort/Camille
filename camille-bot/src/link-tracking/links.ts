@@ -15,17 +15,28 @@ import {
   recordLinkDeletion,
   storeLink,
 } from './storage';
+import { parseWebUrl } from '../shared/links/url-utils';
 import { extractLinks } from './extract-links';
 
 // Hosts that are allowlisted and shouldn't trigger "previously shared" notifications
-export const ALLOWLISTED_HOSTS = [
+const ALLOWLISTED_HOSTS = [
   'apple.com',
   'developer.apple.com',
   'iosdevelopers.slack.com',
   'iosfolks.com',
   'mlb.tv',
-  'youtube.com/watch?v=dQw4w9WgXcQ',
 ];
+
+function suppressContext(normalizedUrl: string) {
+  const url = parseWebUrl(normalizedUrl);
+  if (!url) return false;
+  return (
+    ALLOWLISTED_HOSTS.includes(url.hostname) ||
+    (url.hostname === 'youtube.com' &&
+      url.pathname === '/watch' &&
+      url.searchParams.get('v') === 'dQw4w9WgXcQ')
+  );
+}
 
 // Interface for link processing result
 export interface LinkProcessingResult {
@@ -81,9 +92,7 @@ async function processMessageLinksOnce(
   const responses = await Promise.all(
     [...uniqueLinks].map(async ([normalizedUrl, url], linkIndex) => {
       const meta = { linkIndex };
-      const needsContext =
-        !options.suppressContextResponse &&
-        !ALLOWLISTED_HOSTS.some((host) => normalizedUrl.startsWith(host));
+      const needsContext = !options.suppressContextResponse && !suppressContext(normalizedUrl);
 
       // History is optional. Without the message's own state we can't safely write or reply.
       const [processed, history] = await Promise.allSettled([

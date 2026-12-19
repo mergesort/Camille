@@ -6,6 +6,9 @@
 
 import type { Logger } from '../shared/logging/logger';
 import type { Config } from '../shared/config/config';
+import { matchesBotMention, USER_MENTION } from '../shared/slack/text';
+
+const HELP = new RegExp(String.raw`^${USER_MENTION.source}\s+help$`, 'i');
 
 /**
  * Process a message for help command
@@ -17,16 +20,12 @@ export function processHelpCommand(
 ): string | undefined {
   logger.debug('Checking for help command');
 
-  const helpCommandRegex = config.slackBotId
-    ? new RegExp(`^<@${config.slackBotId}(?:\\|[^>]+)?>\\s+help$`, 'i')
-    : /^<@[A-Z0-9]+(?:\|[^>]+)?>\s+help$/i;
-
   if (!config.slackBotId) {
     logger.warn('No bot ID provided, using generic help command regex');
   }
 
   // Check if this is a help command directed at our bot
-  if (!helpCommandRegex.test(message)) {
+  if (!matchesBotMention(HELP.exec(message)?.[1], config.slackBotId)) {
     return;
   }
 

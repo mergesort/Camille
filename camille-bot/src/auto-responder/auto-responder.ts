@@ -5,6 +5,7 @@
  */
 
 import type { Features } from '../shared/config/config';
+import { stripSlackCode } from '../shared/slack/text';
 import { cleanSharedLinks } from './clean-links';
 import type { Logger } from '../shared/logging/logger';
 
@@ -31,7 +32,8 @@ export function processMessageForAutoResponse(
   logger.debug('Processing message for auto-response', { userId });
 
   const responses: string[] = [];
-  if (features.inclusiveLanguage && TRIGGER_PATTERNS.some((pattern) => pattern.test(messageText))) {
+  const prose = stripSlackCode(messageText, '…');
+  if (features.inclusiveLanguage && TRIGGER_PATTERNS.some((pattern) => pattern.test(prose))) {
     logger.info('Detected inclusive language trigger in message', { userId });
     responses.push(INCLUSIVE_LANGUAGE_MESSAGE);
   }
