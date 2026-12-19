@@ -1,3 +1,5 @@
+import * as fc from 'fast-check';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
 import {
   getLinkData,
   hasProcessedLinkShare,
@@ -150,9 +152,28 @@ describe('Link Tracking Storage', () => {
     const now = 111_111_120_000;
     const week = 7 * 24 * 60 * 60 * 1000;
     beforeEach(() => {
-      jest.spyOn(Date, 'now').mockReturnValue(now);
+      vi.spyOn(Date, 'now').mockReturnValue(now);
     });
-    afterEach(() => jest.restoreAllMocks());
+
+    test('keeps the earliest surviving share across retries and out-of-order deletions', async () => {
+      const action = fc.record({ id: fc.integer({ min: 1, max: 5 }), remove: fc.boolean() });
+      await fc.assert(
+        fc.asyncProperty(fc.array(action, { minLength: 1, maxLength: 20 }), async (actions) => {
+          const storage = createMemoryStore();
+          const url = 'https://example.com/page';
+          for (const { id, remove } of actions) {
+            const share = linkData(String(111111110 + id) + '.123456', 'C' + id);
+            if (remove) await recordLinkDeletion(url, share.channelId, share.messageId, storage);
+            else await storeLink(url, share, storage);
+          }
+          const surviving = actions.filter((a) => !actions.some((b) => b.id === a.id && b.remove));
+          const first = Math.min(...surviving.map((a) => a.id));
+          expect((await getLinkData(url, storage))?.channelId ?? null).toBe(
+            surviving.length ? 'C' + first : null,
+          );
+        }),
+      );
+    });
 
     test('stores each message under a separate key', async () => {
       const storage = createMemoryStore();
@@ -173,7 +194,7 @@ describe('Link Tracking Storage', () => {
       const share = linkData('111111111.111111', 'C12345');
 
       await storeLink(share.url, share, storage);
-      jest.mocked(Date.now).mockReturnValue(now + 60_000);
+      vi.mocked(Date.now).mockReturnValue(now + 60_000);
       await storeLink(share.url, share, storage);
 
       expect(new Set(storage.entries.map(([key]) => key)).size).toBe(1);
@@ -235,8 +256,8 @@ describe('Link Tracking Storage', () => {
       const old = linkData('111111111.111111', 'C12345');
       const current = linkData('111111112.222222', 'C67890');
       await storage.set(oldKey, old);
-      const get = jest.spyOn(storage, 'get');
-      const list = jest.spyOn(storage, 'list');
+      const get = vi.spyOn(storage, 'get');
+      const list = vi.spyOn(storage, 'list');
 
       await expect(getLinkData(old.url, storage)).resolves.toBeNull();
       await storeLink(current.url, current, storage);
@@ -282,13 +303,13 @@ describe('Link Tracking Storage', () => {
       const share = linkData('111111111.111111', 'C12345');
       await recordLinkDeletion(share.url, share.channelId, share.messageId, storage);
 
-      jest.mocked(Date.now).mockReturnValue(now + 60_000);
+      vi.mocked(Date.now).mockReturnValue(now + 60_000);
       await storeLink(share.url, share, storage);
       await expect(getLinkData(share.url, storage)).resolves.toBeNull();
       expect(storage.entries).toHaveLength(2);
 
       // Once the marker expires, neither record should remain in KV.
-      jest.mocked(Date.now).mockReturnValue(now + week + 1000);
+      vi.mocked(Date.now).mockReturnValue(now + week + 1000);
       await expect(getLinkData(share.url, storage)).resolves.toBeNull();
       await expect(
         hasProcessedLinkShare(share.url, share.channelId, share.messageId, storage),
@@ -298,7 +319,7 @@ describe('Link Tracking Storage', () => {
     test('skips retries with a minute or less left in the retention window', async () => {
       const storage = createMemoryStore();
       const share = linkData('111111111.111111', 'C12345');
-      jest.mocked(Date.now).mockReturnValue(Date.parse(share.timestamp) + week - 60_000);
+      vi.mocked(Date.now).mockReturnValue(Date.parse(share.timestamp) + week - 60_000);
       await storeLink(share.url, share, storage);
       expect(storage.entries).toHaveLength(0);
     });

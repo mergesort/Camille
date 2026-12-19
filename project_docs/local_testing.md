@@ -142,4 +142,4 @@ As you implement each feature module, you can test them individually:
   - Try restarting your development server and ngrok
   - If using the default implementation, ensure the handleSlackEvent function is being called
 
-See [contributor commands](../README.md#contributing) for Jest and local verification. Production changes follow the [release guide](cloudflare_deployment.md).
+See [contributor commands](../README.md#contributing) for Vitest and local verification. Production changes follow the [release guide](cloudflare_deployment.md).

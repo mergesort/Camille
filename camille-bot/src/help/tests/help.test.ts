@@ -1,18 +1,19 @@
+import { beforeEach, describe, expect, test, vi, type Mocked } from 'vitest';
 import { allFeatures } from '../../shared/config/tests/test-features';
 import { processHelpCommand } from '../help';
 import type { Logger } from '../../shared/logging/logger';
 import type { Config } from '../../shared/config/config';
 
 describe('Help Module', () => {
-  let mockLogger: jest.Mocked<Logger>;
+  let mockLogger: Mocked<Logger>;
 
   beforeEach(() => {
     mockLogger = {
-      debug: jest.fn(),
-      info: jest.fn(),
-      warn: jest.fn(),
-      error: jest.fn(),
-    } as unknown as jest.Mocked<Logger>;
+      debug: vi.fn(),
+      info: vi.fn(),
+      warn: vi.fn(),
+      error: vi.fn(),
+    };
   });
 
   describe('Help Command', () => {

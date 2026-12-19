@@ -9,16 +9,17 @@
     "deploy:dry-run": "wrangler deploy --config wrangler.jsonc --dry-run",
     "types:generate": "wrangler types --config wrangler.jsonc --env-file .dev.vars.example",
     "types:check": "wrangler types --config wrangler.jsonc --env-file .dev.vars.example --check",
-    "test": "jest",
+    "test": "vitest run",
     "typecheck": "tsc && tsc -p tsconfig.test.json",
-    "build": "pnpm deploy:dry-run"
+    "build": "pnpm deploy:dry-run",
+    "test:watch": "vitest"
   },
   "devDependencies": {
-    "@types/jest": "30.0.0",
     "@types/node": "24.13.3",
-    "jest": "30.5.0",
-    "ts-jest": "29.4.12",
+    "fast-check": "5.0.1",
+    "miniflare": "5.20261123.1-beta",
     "typescript": "6.0.3",
+    "vitest": "5.1.2",
     "wrangler": "4.168.0"
   },
   "engines": {

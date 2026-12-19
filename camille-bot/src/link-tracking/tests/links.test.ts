@@ -1,32 +1,26 @@
+import { beforeEach, describe, expect, test, vi, type Mocked } from 'vitest';
 import { createMemoryStore } from './test-store';
 import { processMessageLinks, processMessageDeletion } from '../links';
-import type { KVStore } from '../../shared/storage/kv-store';
+import { createMockStore } from '../../shared/storage/tests/mock-store';
 import type { Logger } from '../../shared/logging/logger';
 
-// Mock KV Store
-const mockKVStore: jest.Mocked<KVStore> = {
-  get: jest.fn(),
-  list: jest.fn(),
-  set: jest.fn(),
-  delete: jest.fn(),
-};
+let mockKVStore: ReturnType<typeof createMockStore>;
 
 // Mock Logger
-const mockLogger: jest.Mocked<Logger> = {
-  debug: jest.fn(),
-  info: jest.fn(),
-  warn: jest.fn(),
-  error: jest.fn(),
+const mockLogger: Mocked<Logger> = {
+  debug: vi.fn(),
+  info: vi.fn(),
+  warn: vi.fn(),
+  error: vi.fn(),
 };
+
+const sender = { ts: '123456789.123456', channel: 'C12345', user: 'U12345' };
 
 describe('Link Tracking', () => {
   beforeEach(() => {
-    jest.resetAllMocks();
-    jest.spyOn(Date, 'now').mockReturnValue(123456790000);
-    mockKVStore.list.mockResolvedValue({ keys: [], listComplete: true });
+    mockKVStore = createMockStore();
+    vi.spyOn(Date, 'now').mockReturnValue(123456790000);
   });
-
-  afterEach(() => jest.restoreAllMocks());
 
   describe('processMessageLinks', () => {
     test.each([
@@ -37,12 +31,10 @@ describe('Link Tracking', () => {
       async ({ deleted, writes }) => {
         const message = {
           text: '<https://example.com/docs>',
-          ts: '123456789.123456',
-          channel: 'C12345',
-          user: 'U12345',
+          ...sender,
         };
         mockKVStore.list.mockRejectedValue(new Error('history unavailable'));
-        mockKVStore.get.mockImplementation(async (key) =>
+        mockKVStore.get.mockImplementation(async (key: string) =>
           deleted && key.endsWith(':0-deleted') ? true : null,
         );
         const result = await processMessageLinks(message, mockKVStore, mockLogger);
@@ -52,16 +44,14 @@ describe('Link Tracking', () => {
     );
 
     test('skips the share when its deletion status is unavailable', async () => {
-      mockKVStore.get.mockImplementation(async (key) => {
+      mockKVStore.get.mockImplementation(async (key: string) => {
         if (key.endsWith(':0-deleted')) throw new Error('marker unavailable');
         return null;
       });
       const result = await processMessageLinks(
         {
           text: '<https://example.com/docs>',
-          ts: '123456789.123456',
-          channel: 'C12345',
-          user: 'U12345',
+          ...sender,
         },
         mockKVStore,
         mockLogger,
@@ -72,13 +62,10 @@ describe('Link Tracking', () => {
 
     test('should detect links in messages', async () => {
       // No previous links
-      mockKVStore.get.mockResolvedValue(null);
 
       const message = {
         text: 'Check out <https://example.com/docs> and <http://google.com/search>',
-        ts: '123456789.123456',
-        channel: 'C12345',
-        user: 'U12345',
+        ...sender,
       };
 
       const result = await processMessageLinks(message, mockKVStore, mockLogger);
@@ -93,14 +80,10 @@ describe('Link Tracking', () => {
     });
 
     test('should store normalized URL variants only once per message', async () => {
-      mockKVStore.get.mockResolvedValue(null);
-
       const result = await processMessageLinks(
         {
           text: '<http://example.com/docs> <https://www.example.com/docs>',
-          ts: '123456789.123456',
-          channel: 'C12345',
-          user: 'U12345',
+          ...sender,
         },
         mockKVStore,
         mockLogger,
@@ -197,7 +180,7 @@ describe('Link Tracking', () => {
 
     test('stores allowlisted links without looking up or sending context', async () => {
       const storage = createMemoryStore();
-      const list = jest.spyOn(storage, 'list');
+      const list = vi.spyOn(storage, 'list');
       const text = '<https://apple.com/iphone>';
       await processMessageLinks({ ...original, text }, storage, mockLogger);
       const result = await processMessageLinks({ ...reshare, text }, storage, mockLogger);
@@ -208,312 +191,111 @@ describe('Link Tracking', () => {
     });
 
     describe('Link Extraction', () => {
-      test('should handle karma commands properly', async () => {
-        const message = {
-          text: '<@U12345> += 11.4 and <@U67890> -= 2.6',
-          ts: '123456789.123456',
-          channel: 'C12345',
-          user: 'U12345',
-        };
-
-        const result = await processMessageLinks(message, mockKVStore, mockLogger);
-
-        // Should not find any links in this message
-        expect(result.linksFound).toHaveLength(0);
-        expect(mockKVStore.set).not.toHaveBeenCalled();
-      });
-
-      test('should handle date formats properly', async () => {
-        const message = {
-          text: 'This release is version 24.07.26 and will be deployed tomorrow',
-          ts: '123456789.123456',
-          channel: 'C12345',
-          user: 'U12345',
-        };
-
-        const result = await processMessageLinks(message, mockKVStore, mockLogger);
-
-        // Should not find any links in this message
-        expect(result.linksFound).toHaveLength(0);
-        expect(mockKVStore.set).not.toHaveBeenCalled();
-      });
-
-      test('should handle IP-like formats properly', async () => {
-        const message = {
-          text: 'The server IP is 192.168.0.1 and the alternate is 10.0.0.1',
-          ts: '123456789.123456',
-          channel: 'C12345',
-          user: 'U12345',
-        };
-
-        const result = await processMessageLinks(message, mockKVStore, mockLogger);
-
-        // Should not find any links in this message as they're IPs
-        expect(result.linksFound).toHaveLength(0);
-        expect(mockKVStore.set).not.toHaveBeenCalled();
-      });
-
-      test('should handle version numbers properly', async () => {
-        const message = {
-          text: 'We just upgraded to version 11.4.0 from 10.3.2',
-          ts: '123456789.123456',
-          channel: 'C12345',
-          user: 'U12345',
-        };
-
-        const result = await processMessageLinks(message, mockKVStore, mockLogger);
-
-        // Should not find any links in this message
-        expect(result.linksFound).toHaveLength(0);
-        expect(mockKVStore.set).not.toHaveBeenCalled();
-      });
-
-      test('should extract valid domains with numeric components', async () => {
-        const message = {
+      test.each([
+        { text: '<@U12345> += 11.4 and <@U67890> -= 2.6', expected: [] },
+        { text: 'This release is version 24.07.26 and will be deployed tomorrow', expected: [] },
+        { text: 'The server IP is 192.168.0.1 and the alternate is 10.0.0.1', expected: [] },
+        { text: 'We just upgraded to version 11.4.0 from 10.3.2', expected: [] },
+        {
           text: 'Visit <http://123.io/path> and <https://456.com/path> for more information',
-          ts: '123456789.123456',
-          channel: 'C12345',
-          user: 'U12345',
-        };
-
-        const result = await processMessageLinks(message, mockKVStore, mockLogger);
-
-        // Should find these as they are valid domains with proper TLDs
-        expect(result.linksFound).toHaveLength(2);
-        expect(result.linksFound).toContain('http://123.io/path');
-        expect(result.linksFound).toContain('https://456.com/path');
-      });
-
-      test('should extract domains with newer or less common TLDs', async () => {
-        const message = {
+          expected: ['http://123.io/path', 'https://456.com/path'],
+        },
+        {
           text: 'Check out <https://plinky.ai/docs> and <https://redpanda.club/news> and my website at <http://example.xyz/about>',
-          ts: '123456789.123456',
-          channel: 'C12345',
-          user: 'U12345',
-        };
-
-        const result = await processMessageLinks(message, mockKVStore, mockLogger);
-
-        // Should find all three domains with different TLDs
-        expect(result.linksFound).toHaveLength(3);
-        expect(result.linksFound).toContain('https://plinky.ai/docs');
-        expect(result.linksFound).toContain('https://redpanda.club/news');
-        expect(result.linksFound).toContain('http://example.xyz/about');
-      });
-
-      test('should handle country-specific TLDs and numeric subdomain parts', async () => {
-        const message = {
+          expected: [
+            'https://plinky.ai/docs',
+            'https://redpanda.club/news',
+            'http://example.xyz/about',
+          ],
+        },
+        {
           text: 'Sites to check: <https://gov.uk/services>, <http://123.music.jp/news>, and <https://web3.foundation/about>',
-          ts: '123456789.123456',
-          channel: 'C12345',
-          user: 'U12345',
-        };
-
-        const result = await processMessageLinks(message, mockKVStore, mockLogger);
-
-        // Should find all three domains
-        expect(result.linksFound).toHaveLength(3);
-        expect(result.linksFound).toContain('https://gov.uk/services');
-        expect(result.linksFound).toContain('http://123.music.jp/news');
-        expect(result.linksFound).toContain('https://web3.foundation/about');
-      });
-
-      test('should handle karma commands with IP-like formats', async () => {
-        const message = {
-          text: '<@U12345> += 24.7.0.26 and a real IP address is 192.168.1.1',
-          ts: '123456789.123456',
-          channel: 'C12345',
-          user: 'U12345',
-        };
-
-        const result = await processMessageLinks(message, mockKVStore, mockLogger);
-
-        // Should not extract any IP addresses as links
-        expect(result.linksFound).toHaveLength(0);
-      });
-
-      test('should handle mixed content with karma commands and real links', async () => {
-        const message = {
+          expected: [
+            'https://gov.uk/services',
+            'http://123.music.jp/news',
+            'https://web3.foundation/about',
+          ],
+        },
+        { text: '<@U12345> += 24.7.0.26 and a real IP address is 192.168.1.1', expected: [] },
+        {
           text: '<@U12345> += 11.4 points for sharing <https://github.com/mergesort> and <@U67890> -= 2.6',
-          ts: '123456789.123456',
-          channel: 'C12345',
-          user: 'U12345',
-        };
-
-        const result = await processMessageLinks(message, mockKVStore, mockLogger);
-
-        // Should find only the GitHub link
-        expect(result.linksFound).toHaveLength(1);
-        expect(result.linksFound[0]).toBe('https://github.com/mergesort');
-      });
-
-      test('should not extract URLs from inline code blocks', async () => {
-        const message = {
+          expected: ['https://github.com/mergesort'],
+        },
+        {
           text: 'I want to show you `<https://github.com/mergesort/Camille>` so you can look at the code',
-          ts: '123456789.123456',
-          channel: 'C12345',
-          user: 'U12345',
-        };
-
-        const result = await processMessageLinks(message, mockKVStore, mockLogger);
-
-        // Should not extract URL from inline code block
-        expect(result.linksFound).toHaveLength(0);
-      });
-
-      test('should not extract URLs from multi-line code blocks', async () => {
-        const message = {
+          expected: [],
+        },
+        {
           text: 'Check this example code:\n```\nURL(string: <https://github.com/mergesort/Camille>)!\n```\nLooks good?',
-          ts: '123456789.123456',
-          channel: 'C12345',
-          user: 'U12345',
-        };
-
-        const result = await processMessageLinks(message, mockKVStore, mockLogger);
-
-        // Should not extract URL from multi-line code block
-        expect(result.linksFound).toHaveLength(0);
-      });
-
-      test('ignores fenced links after an unmatched backtick', async () => {
-        const result = await processMessageLinks(
-          {
-            text: 'Use a ` character\n```\n<https://github.com/mergesort/Camille>\n```',
-            ts: '123456789.123456',
-            channel: 'C12345',
-            user: 'U12345',
-          },
-          mockKVStore,
-          mockLogger,
-        );
-
-        expect(result.linksFound).toEqual([]);
-      });
-
-      test('should still extract URLs outside of code blocks', async () => {
-        const message = {
+          expected: [],
+        },
+        {
+          text: 'Use a ` character\n```\n<https://github.com/mergesort/Camille>\n```',
+          expected: [],
+        },
+        {
           text: 'Check the docs at <https://github.com/mergesort/Camille> and here\'s some example code: `let url = "<https://example.com/docs>"`',
-          ts: '123456789.123456',
-          channel: 'C12345',
-          user: 'U12345',
-        };
-
-        const result = await processMessageLinks(message, mockKVStore, mockLogger);
-
-        // Should only extract URL outside of code block
-        expect(result.linksFound).toHaveLength(1);
-        expect(result.linksFound[0]).toBe('https://github.com/mergesort/Camille');
-      });
-
-      test('should handle messages with both inline and multi-line code blocks', async () => {
-        const message = {
+          expected: ['https://github.com/mergesort/Camille'],
+        },
+        {
           text: 'Real link: <https://github.com/mergesort> and code examples: `<https://example.com/docs>` and ```\nvar url = "<https://test.com>";\n```',
-          ts: '123456789.123456',
-          channel: 'C12345',
-          user: 'U12345',
-        };
-
-        const result = await processMessageLinks(message, mockKVStore, mockLogger);
-
-        // Should only extract real URL outside of code blocks
-        expect(result.linksFound).toHaveLength(1);
-        expect(result.linksFound[0]).toBe('https://github.com/mergesort');
-      });
-
-      test('should detect Slack-formatted URLs', async () => {
-        const message = {
+          expected: ['https://github.com/mergesort'],
+        },
+        {
           text: 'Check out <https://example.com/docs|Example Site> and <https://github.com/mergesort>',
-          ts: '123456789.123456',
-          channel: 'C12345',
-          user: 'U12345',
-        };
-
-        const result = await processMessageLinks(message, mockKVStore, mockLogger);
-
-        // Should detect both links - one with display text and one without
-        expect(result.linksFound).toHaveLength(2);
-        expect(result.linksFound).toContain('https://example.com/docs');
-        expect(result.linksFound).toContain('https://github.com/mergesort');
-      });
-
-      test('should not confuse user or channel mentions with links', async () => {
-        const message = {
+          expected: ['https://example.com/docs', 'https://github.com/mergesort'],
+        },
+        {
           text: 'Hey <@U12345> check <#C12345> channel and see <https://example.com/docs>',
-          ts: '123456789.123456',
-          channel: 'C12345',
-          user: 'U12345',
-        };
-
-        const result = await processMessageLinks(message, mockKVStore, mockLogger);
-
-        // Should only detect the actual link, not the mentions
-        expect(result.linksFound).toHaveLength(1);
-        expect(result.linksFound).toContain('https://example.com/docs');
-      });
-
-      test('should detect domains when Slack auto-wraps them in brackets', async () => {
-        // This simulates what happens when Slack auto-linkifies bare domains
-        const message = {
-          text: 'I love using <sky.app> and <bsky.app> for social media',
-          ts: '123456789.123456',
-          channel: 'C12345',
-          user: 'U12345',
-        };
-
-        const result = await processMessageLinks(message, mockKVStore, mockLogger);
-
-        // Should NOT detect these since they are bare domains without protocols or paths
-        // Even though Slack wraps them in brackets, we filter out simple bare domains
-        expect(result.linksFound).toHaveLength(0);
-        expect(mockKVStore.set).not.toHaveBeenCalled();
-      });
-
-      test('should handle mixed bare and auto-wrapped domains', async () => {
-        // This simulates a scenario where some domains are auto-wrapped and others aren't
-        const message = {
+          expected: ['https://example.com/docs'],
+        },
+        { text: 'I love using <sky.app> and <bsky.app> for social media', expected: [] },
+        {
           text: 'Check out <sky.app> but also mentioned bsky.app and <https://github.com/mergesort>',
-          ts: '123456789.123456',
-          channel: 'C12345',
-          user: 'U12345',
-        };
-
-        const result = await processMessageLinks(message, mockKVStore, mockLogger);
-
-        // Should only detect the full URL with protocol, not the bare domains
-        expect(result.linksFound).toHaveLength(1);
-        expect(result.linksFound).toContain('https://github.com/mergesort');
-        expect(result.linksFound).not.toContain('sky.app');
-        expect(result.linksFound).not.toContain('bsky.app');
-      });
-
-      test('should detect URLs with paths even without protocols', async () => {
-        // This tests the distinction between bare domains and URLs with meaningful paths
-        const message = {
+          expected: ['https://github.com/mergesort'],
+        },
+        {
           text: 'Simple domains: <aol.com> and <sky.app> but URLs with paths: <aol.com/123> and <bsky.app/profile/user>',
-          ts: '123456789.123456',
-          channel: 'C12345',
-          user: 'U12345',
-        };
-
-        const result = await processMessageLinks(message, mockKVStore, mockLogger);
-
-        // Should detect URLs with paths but not simple bare domains
-        expect(result.linksFound).toHaveLength(2);
-        expect(result.linksFound).toContain('aol.com/123');
-        expect(result.linksFound).toContain('bsky.app/profile/user');
-        expect(result.linksFound).not.toContain('aol.com');
-        expect(result.linksFound).not.toContain('sky.app');
+          expected: ['aol.com/123', 'bsky.app/profile/user'],
+        },
+        { text: 'hello.app', expected: [] },
+        { text: '<hello.app>', expected: [] },
+        { text: '<hello.io>', expected: [] },
+        { text: '<mysite.dev>', expected: [] },
+        { text: '<example.com>', expected: [] },
+        { text: '<test123.org>', expected: [] },
+        { text: '<simple.net>', expected: [] },
+        { text: '<my-app.com>', expected: [] },
+        { text: '<cool-site.io>', expected: [] },
+        { text: '<hello.app|Hello App>', expected: [] },
+        { text: '<https://hello.app>', expected: [] },
+        { text: '<http://hello.app>', expected: [] },
+        { text: '<hello.app/path>', expected: ['hello.app/path'] },
+        { text: '<hello.app/docs/api>', expected: ['hello.app/docs/api'] },
+        { text: '<simple.com/user/repo>', expected: ['simple.com/user/repo'] },
+        { text: '<api.hello.app>', expected: [] },
+        { text: '<docs.example.com>', expected: [] },
+        { text: '<mail.google.com>', expected: [] },
+        { text: '<example.com:8080>', expected: [] },
+        { text: '<api.service.com:9000>', expected: [] },
+        { text: '<hello.app?ref=123>', expected: ['hello.app?ref=123'] },
+        { text: '<example.com?utm_source=slack>', expected: ['example.com?utm_source=slack'] },
+        { text: '<hello.app#section>', expected: ['hello.app#section'] },
+        { text: '<docs.com#getting-started>', expected: ['docs.com#getting-started'] },
+        { text: '<hello.app/>', expected: [] },
+        { text: '<hello.app//>', expected: [] },
+        { text: '<www.hello.app>', expected: [] },
+      ])('extracts only shared URLs from $text', async ({ text, expected }) => {
+        const result = await processMessageLinks({ ...sender, text }, mockKVStore, mockLogger);
+        expect(result.linksFound).toEqual(expected);
+        expect(result.response).toBeUndefined();
+        expect(mockKVStore.set).toHaveBeenCalledTimes(expected.length);
       });
 
-      test('should handle Phoronix URL scenario correctly', async () => {
-        // Test the specific scenario mentioned by the user
-        mockKVStore.get.mockResolvedValue(null); // No existing links
-
+      test('stores the original URL with its author, channel and expiration', async () => {
         const message = {
           text: 'Check out <https://www.phoronix.com/news/Apple-Touch-Bar-Display-Linux>',
-          ts: '123456789.123456',
-          channel: 'C12345',
-          user: 'U12345',
+          ...sender,
         };
 
         const result = await processMessageLinks(message, mockKVStore, mockLogger);
@@ -538,79 +320,6 @@ describe('Link Tracking', () => {
           }),
         );
       });
-
-      test('should NOT detect bare domains like hello.app', async () => {
-        // Test the structural-based filtering approach
-        mockKVStore.get.mockResolvedValue(null);
-
-        const testCases = [
-          // Simple bare domains - should not be detected (structural filtering)
-          { text: 'hello.app', expected: 0 },
-          { text: '<hello.app>', expected: 0 },
-          { text: '<hello.io>', expected: 0 },
-          { text: '<mysite.dev>', expected: 0 },
-          { text: '<example.com>', expected: 0 },
-          { text: '<test123.org>', expected: 0 },
-          { text: '<simple.net>', expected: 0 },
-
-          // Multi-word domains - still filtered out (conservative approach)
-          { text: '<my-app.com>', expected: 0 },
-          { text: '<cool-site.io>', expected: 0 },
-
-          // Slack-wrapped with display text - should not be detected
-          { text: '<hello.app|Hello App>', expected: 0 },
-
-          // With protocol but no path/query/hash - still bare, should not be detected
-          { text: '<https://hello.app>', expected: 0 },
-          { text: '<http://hello.app>', expected: 0 },
-
-          // With meaningful paths - should be detected
-          { text: '<hello.app/path>', expected: 1 },
-          { text: '<hello.app/docs/api>', expected: 1 },
-          { text: '<simple.com/user/repo>', expected: 1 },
-
-          // Bare subdomains (no path/query/hash) should also be ignored
-          { text: '<api.hello.app>', expected: 0 },
-          { text: '<docs.example.com>', expected: 0 },
-          { text: '<mail.google.com>', expected: 0 },
-
-          // Bare domains with ports (no path/query/hash) should be ignored
-          { text: '<example.com:8080>', expected: 0 },
-          { text: '<api.service.com:9000>', expected: 0 },
-
-          // With query parameters - should be detected
-          { text: '<hello.app?ref=123>', expected: 1 },
-          { text: '<example.com?utm_source=slack>', expected: 1 },
-
-          // With fragments - should be detected
-          { text: '<hello.app#section>', expected: 1 },
-          { text: '<docs.com#getting-started>', expected: 1 },
-
-          // Edge cases with empty paths - should not be detected
-          { text: '<hello.app/>', expected: 0 },
-          { text: '<hello.app//>', expected: 0 },
-
-          // www subdomain should still be filtered out (common casual mention)
-          { text: '<www.hello.app>', expected: 0 },
-        ];
-
-        for (const testCase of testCases) {
-          const message = {
-            text: testCase.text,
-            ts: '123456789.123456',
-            channel: 'C12345',
-            user: 'U12345',
-          };
-
-          const result = await processMessageLinks(message, mockKVStore, mockLogger);
-
-          expect(result.linksFound).toHaveLength(testCase.expected);
-
-          if (testCase.expected === 0) {
-            expect(result.response).toBeUndefined();
-          }
-        }
-      });
     });
   });
 
@@ -629,7 +338,7 @@ describe('Link Tracking', () => {
       mockKVStore.set
         .mockRejectedValueOnce(new Error('KV unavailable'))
         .mockReturnValueOnce(pending);
-      mockKVStore.get.mockResolvedValue(null);
+
       const work = processMessageDeletion(message, mockKVStore, mockLogger);
       const nextTurn = new Promise<string>((resolve) => setImmediate(() => resolve('pending')));
       await expect(Promise.race([work, nextTurn])).resolves.toBe('pending');

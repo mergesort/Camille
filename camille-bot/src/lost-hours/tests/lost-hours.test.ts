@@ -1,3 +1,4 @@
+import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { allFeatures } from '../../shared/config/tests/test-features';
 /**
  * Lost Hours Tests
@@ -9,31 +10,22 @@ import type { Config } from '../../shared/config/config';
 import * as messaging from '../../shared/slack/messaging';
 
 // Mock the messaging module but keep the real MissingScopeError
-jest.mock('../../shared/slack/messaging', () => {
-  const actual = jest.requireActual('../../shared/slack/messaging') as typeof messaging;
+vi.mock(import('../../shared/slack/messaging'), async (importOriginal) => {
+  const actual = await importOriginal();
   return {
     ...actual,
-    getSlackChannelInfo: jest.fn(),
-    updateSlackChannelTopic: jest.fn(),
-    updateSlackChannelDescription: jest.fn(),
-    sendSlackMessage: jest.fn(),
+    getSlackChannelInfo: vi.fn(),
+    updateSlackChannelTopic: vi.fn(),
+    updateSlackChannelDescription: vi.fn(),
+    sendSlackMessage: vi.fn(),
   };
 });
 
 // Type the mocks properly
-const mockedGetSlackChannelInfo = messaging.getSlackChannelInfo as jest.MockedFunction<
-  typeof messaging.getSlackChannelInfo
->;
-const mockedUpdateSlackChannelTopic = messaging.updateSlackChannelTopic as jest.MockedFunction<
-  typeof messaging.updateSlackChannelTopic
->;
-const mockedUpdateSlackChannelDescription =
-  messaging.updateSlackChannelDescription as jest.MockedFunction<
-    typeof messaging.updateSlackChannelDescription
-  >;
-const mockedSendSlackMessage = messaging.sendSlackMessage as jest.MockedFunction<
-  typeof messaging.sendSlackMessage
->;
+const mockedGetSlackChannelInfo = vi.mocked(messaging.getSlackChannelInfo);
+const mockedUpdateSlackChannelTopic = vi.mocked(messaging.updateSlackChannelTopic);
+const mockedUpdateSlackChannelDescription = vi.mocked(messaging.updateSlackChannelDescription);
+const mockedSendSlackMessage = vi.mocked(messaging.sendSlackMessage);
 
 // Constants for test channels
 const LOST_HOURS_CHANNEL_ID = 'C12345678';
@@ -45,15 +37,15 @@ describe('Lost Hours Processing', () => {
 
   beforeEach(() => {
     // Reset mocks
-    jest.clearAllMocks();
+    vi.clearAllMocks();
 
     // Setup mock logger
     mockLogger = {
-      debug: jest.fn(),
-      info: jest.fn(),
-      warn: jest.fn(),
-      error: jest.fn(),
-    } as unknown as Logger;
+      debug: vi.fn(),
+      info: vi.fn(),
+      warn: vi.fn(),
+      error: vi.fn(),
+    };
 
     // Setup mock config
     mockConfig = {

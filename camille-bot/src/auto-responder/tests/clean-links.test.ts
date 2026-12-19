@@ -1,6 +1,23 @@
+import * as fc from 'fast-check';
+import { describe, expect, test } from 'vitest';
 import { cleanSharedLinks } from '../clean-links';
 
 describe('cleanSharedLinks', () => {
+  test('preserves repeated parameters, encoding and fragments when cleaning Slack links', async () => {
+    const field = fc
+      .tuple(fc.constantFrom('t', 'list', 'index'), fc.string())
+      .map(([key, value]) => new URLSearchParams([[key, value]]).toString());
+    await fc.assert(
+      fc.property(fc.array(field, { minLength: 1 }), (fields) => {
+        const base = 'https://youtu.be/abc?';
+        const expected = base + fields.join('&') + '#part';
+        const input = base + ['si=tracker', ...fields, 'utm_source=share'].join('&') + '#part';
+        expect(cleanSharedLinks('<' + input + '|Watch>')).toEqual([expected]);
+        expect(cleanSharedLinks(expected)).toEqual([]);
+      }),
+    );
+  });
+
   test.each([
     ['x.com/user/status/123?a=abc&s=46&t=token', 'x.com/user/status/123'],
     ['www.x.com/user/status/1?UTM_SOURCE=app&twclid=abc', 'www.x.com/user/status/1'],

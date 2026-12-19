@@ -1,10 +1,10 @@
-import type { KarmaData } from '../storage';
+import { beforeEach, describe, expect, test } from 'vitest';
 import { getUserKarma, setUserKarma, updateUserKarma, getKarmaLeaderboard } from '../storage';
-import type { KVStore } from '../../shared/storage/kv-store';
+import { createMockStore } from '../../shared/storage/tests/mock-store';
 
 describe('Karma Storage', () => {
   // Mock KVStore
-  let mockStorage: jest.Mocked<KVStore>;
+  let mockStorage: ReturnType<typeof createMockStore>;
 
   // Test user IDs
   const USER_1 = 'U12345';
@@ -13,12 +13,7 @@ describe('Karma Storage', () => {
 
   beforeEach(() => {
     // Setup mock
-    mockStorage = {
-      get: jest.fn(),
-      list: jest.fn(),
-      set: jest.fn(),
-      delete: jest.fn(),
-    } as unknown as jest.Mocked<KVStore>;
+    mockStorage = createMockStore();
 
     // Default behavior
     mockStorage.get.mockImplementation(async (key: string) => {
@@ -104,45 +99,40 @@ describe('Karma Storage', () => {
   });
 
   describe('getKarmaLeaderboard', () => {
-    test('should return leaderboard data when available', async () => {
-      const leaderboardData = [
-        { userId: USER_1, points: 42 },
-        { userId: USER_2, points: 37 },
-        { userId: USER_3, points: 21 },
-      ];
-
-      const karmaData: Record<string, KarmaData> = {
-        [USER_1]: { points: 42, lastUpdated: new Date().toISOString() },
-        [USER_2]: { points: 37, lastUpdated: new Date().toISOString() },
-        [USER_3]: { points: 21, lastUpdated: new Date().toISOString() },
-      };
-
+    test('ranks current scores before applying the limit and skips missing users', async () => {
+      const scores = new Map([
+        [USER_1, 42],
+        [USER_2, 37],
+        [USER_3, 21],
+      ]);
       mockStorage.get.mockImplementation(async (key: string) => {
-        if (key === 'karma:leaderboard') {
-          return leaderboardData;
-        }
-        const userId = key.replace('karma:', '');
-        return karmaData[userId] || null;
+        if (key === 'karma:leaderboard')
+          return [
+            { userId: 'UMISSING', points: 99 },
+            { userId: USER_3, points: 90 },
+            { userId: USER_2, points: 60 },
+            { userId: USER_1, points: 1 },
+          ];
+        const points = scores.get(key.slice('karma:'.length));
+        return points === undefined ? null : { points, lastUpdated: '2026-01-01T00:00:00Z' };
       });
-
-      const result = await getKarmaLeaderboard(mockStorage);
-
-      expect(result).toHaveLength(3);
-      expect(result[0]?.userId).toBe(USER_1);
-      expect(result[0]?.karma.points).toBe(42);
-      expect(result[1]?.userId).toBe(USER_2);
-      expect(result[1]?.karma.points).toBe(37);
-      expect(result[2]?.userId).toBe(USER_3);
-      expect(result[2]?.karma.points).toBe(21);
+      const all = await getKarmaLeaderboard(mockStorage);
+      expect(all.map(({ userId, karma }) => [userId, karma.points])).toEqual([
+        [USER_1, 42],
+        [USER_2, 37],
+        [USER_3, 21],
+      ]);
+      const top = await getKarmaLeaderboard(mockStorage, 2);
+      expect(top.map((entry) => entry.userId)).toEqual([USER_1, USER_2]);
     });
 
     test.each([
-      { corrupted: true },
-      [null],
-      [{}],
-      [{ userId: 'bad id' }],
-      [{ userId: USER_1 }, { userId: USER_1 }],
-    ])('rejects malformed leaderboard %j', async (value) => {
+      { value: { corrupted: true } },
+      { value: [null] },
+      { value: [{}] },
+      { value: [{ userId: 'bad id' }] },
+      { value: [{ userId: USER_1 }, { userId: USER_1 }] },
+    ])('rejects malformed leaderboard $value', async ({ value }) => {
       mockStorage.get.mockResolvedValueOnce(value);
       await expect(getKarmaLeaderboard(mockStorage)).rejects.toThrow('Invalid karma leaderboard');
     });
@@ -152,34 +142,6 @@ describe('Karma Storage', () => {
         .mockResolvedValueOnce([{ userId: USER_1 }])
         .mockResolvedValueOnce({ points: '42' });
       await expect(getKarmaLeaderboard(mockStorage)).rejects.toThrow('Invalid karma score');
-    });
-
-    test('should respect the limit parameter', async () => {
-      const leaderboardData = [
-        { userId: USER_1, points: 42 },
-        { userId: USER_2, points: 37 },
-        { userId: USER_3, points: 21 },
-      ];
-
-      const karmaData: Record<string, KarmaData> = {
-        [USER_1]: { points: 42, lastUpdated: new Date().toISOString() },
-        [USER_2]: { points: 37, lastUpdated: new Date().toISOString() },
-        [USER_3]: { points: 21, lastUpdated: new Date().toISOString() },
-      };
-
-      mockStorage.get.mockImplementation(async (key: string) => {
-        if (key === 'karma:leaderboard') {
-          return leaderboardData;
-        }
-        const userId = key.replace('karma:', '');
-        return karmaData[userId] || null;
-      });
-
-      const result = await getKarmaLeaderboard(mockStorage, 2);
-
-      expect(result).toHaveLength(2);
-      expect(result[0]?.userId).toBe(USER_1);
-      expect(result[1]?.userId).toBe(USER_2);
     });
   });
 });

@@ -23,7 +23,7 @@ camille-bot/
 │       └── tests/        # Each module owns its suites and test helpers
 ├── scripts/              # Development scripts
 ├── tsconfig.json         # Worker configuration for TypeScript
-├── tsconfig.test.json    # Jest types and test sources
+├── tsconfig.test.json    # Test sources and Vitest config
 └── wrangler.jsonc        # Worker bindings and runtime settings
 
 ```
@@ -32,7 +32,7 @@ camille-bot/
 - **Runtime**: Cloudflare Workers
 - **Language**: TypeScript
 - **Storage**: Cloudflare KV
-- **Testing**: Jest
+- **Testing**: Vitest
 - **Development**: Wrangler & ngrok for local testing
 
 ## Key Features

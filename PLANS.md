@@ -7,7 +7,7 @@ Work through one phase per pull request. Verify each milestone locally, record t
 - [x] 1. Project foundations. Start from main at 9e8f31b, share project instructions and the verification skill through dotagents, document contributor and operator workflows, and require explicit dispatch for production.
 - [x] 2. Development infrastructure. Reconcile tooling, pin Node and pnpm, generate Worker types, format separately, enable strict checks, unify CI, harden releases and group monthly Dependabot updates.
 - [x] 3. Behavioral correctness. Reconcile Slack authentication, acknowledgement, retries, immutable link records, real leaderboard results, community flags, partial writes and independent feature failures.
-- [ ] 4. Testing. Preserve suite discovery and behavior through the Vitest migration. Audit test cases and fixtures, add Worker integration tests and check parser properties.
+- [x] 4. Testing. Preserve suite discovery and behavior through the Vitest migration. Audit test cases and fixtures, add Worker integration tests and check parser properties.
 - [ ] 5. Architecture. Split `shared/slack/events.ts` into request handling, authentication, event routing and message coordination. Move Bluesky unfurl orchestration to `bluesky-unfurl/` and keep Slack transport centralized within one Worker.
 - [ ] 6. Operations. Review storage consistency, safe native Cloudflare diagnostics and community onboarding.
 - [ ] 7. Final review. Audit correctness, test quality, complexity, performance and clean installation.
@@ -49,3 +49,11 @@ Signed Slack fixtures reproduced unsafe retry advice after a topic write returne
 Link history starts fresh at deployment. Only message-specific keys under `link:<url-hash>:` participate. Old URL keys expire naturally. Renamed the enabled Bluesky switch to `blueskyUnfurls` and regenerated the bindings. All 250 tests and the local check passed. A disposable copy caught a broad listing prefix, a dropped deletion marker across pages and a bypassed preview switch. The restored focused tests passed with mocked Slack.
 
 Each module keeps suites and helpers in `tests/`. Jest runs only `*.test.ts` there. The same 250 cases passed before and after the move. The Worker TypeScript project included zero test files and the test project included all 14. Oxlint rejected a direct import, a re-export and a dynamic import from Worker code in a disposable copy.
+
+### Phase 4
+
+Vitest picked up all 250 original cases across 12 suites before the audit. Wrapped array-valued leaderboard inputs in named fields so Vitest passes each array intact. Consolidated overlapping fixtures and removed two tests that forced the logger to throw. Link extraction cases now report each input separately. Karma assertions check the stored change and the score in the reply.
+
+The bundled Worker runs locally in Miniflare with temporary KV and intercepted outbound requests. Signed fixtures exercise challenges, changed bytes, workspace checks and link persistence. Fast-check covers query fields and the earliest remaining share after retries and deletions.
+
+A clean export passed a frozen offline install and `pnpm check`. All 280 tests across 13 files also passed in shuffled order. Disabling the duplicate-user guard and ignoring deletion markers in a disposable copy failed both targeted tests. No live Slack calls or deployment.
