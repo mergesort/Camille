@@ -10,7 +10,7 @@ Work through one phase per pull request. Verify each milestone locally, record t
 - [x] 4. Testing. Preserve suite discovery and behavior through the Vitest migration. Audit test cases and fixtures, add Worker integration tests and check parser properties.
 - [x] 5. Architecture. Split `shared/slack/events.ts` into request handling, authentication, event routing and message coordination. Move Bluesky unfurl orchestration to `bluesky-unfurl/` and keep Slack transport centralized within one Worker.
 - [x] 6. Link tracking. Use the cleanup rules from [#16](https://github.com/mergesort/Camille/pull/16) when deciding whether two shares point to the same destination.
-- [ ] 7. Operations. Review storage consistency, safe native Cloudflare diagnostics and community onboarding.
+- [x] 7. Operations. Review storage consistency, safe native Cloudflare diagnostics and community onboarding.
 - [ ] 8. Final review. Audit correctness, test quality, complexity, performance and clean installation.
 
 ## Phase 6 — Align link history with clean links
@@ -98,3 +98,15 @@ The local gate passed 333 tests across 15 files. Independent decimal arithmetic 
 Slack text parsing now shares mention patterns and code handling. Karma and lost-hours commands live with their features. A labeled mention can trigger a greeting, leaderboard requests require a complete command, and examples inside code cannot change scores or totals. Link exceptions check exact hostnames and the specific YouTube video ID.
 
 Seven cases failed on 0be514f before the fixes. The local gate passed 345 tests, including generated cases for malformed karma amounts, Slack labels and URL identity. The first mutation pass missed a disabled lost-hours channel check. A test with the same label on another channel closed that gap. All seven mutations failed as expected on the second pass and the restored unit suite passed. The Worker dry run measured 108.51 KiB (28.63 gzip).
+
+### Phase 7
+
+- [x] 7.1. Correlate callbacks without usable Slack event IDs and retain numeric HTTP status, counts, retry categories and lost-hours outcomes. Reject arbitrary metadata strings.
+- [x] 7.2. Keep native Cloudflare logging and the existing sampling rate. Document diagnosis and recovery for partial operations.
+- [x] 7.3. Batch leaderboard updates by message. Keep confirmed scores independent of index failure. Guard overlapping topic updates within an isolate and release the guard on every exit.
+- [x] 7.4. Check tracked workspace settings offline and document fork-specific bindings, secrets, release guards and first deployment.
+- [x] 7.5. Retain the monthly grouped dependency updates, pinned runtime and shared CI gate. The production dependency audit found no known vulnerabilities. No runtime or deployment configuration changed.
+
+A per-user queue around KV would still read potentially stale values. A channel coordinator would need to reconcile manual edits and ambiguous Slack writes. Defer a Durable Object migration until there is a plan for authoritative state, backfill and rollback. Separate Worker instances can still race. Keep link-specific retry protection independent of these operations.
+
+Starting from 354 tests on 15dd726, six regression cases reproduced the original failures. The local gate passed 365 tests across 16 files, release simulations and a 29.18 KiB gzipped Worker dry run. An isolated copy caught ten deliberate code regressions and five invalid workspace settings. All 362 non-Worker tests passed again after restoring that copy. No production requests or writes were needed.

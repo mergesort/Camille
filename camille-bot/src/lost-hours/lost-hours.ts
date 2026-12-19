@@ -1,3 +1,4 @@
+import type Big from 'big.js';
 import {
   parseTopicForHours,
   generateUpdatedTopic,
@@ -31,6 +32,10 @@ export interface LostHoursResult {
   newHours?: number;
   increment?: number;
 }
+
+// Only guard overlapping read/write cycles in this isolate. Other isolates
+// and manual Slack edits can still change the topic independently.
+const updatingChannels = new Set<string>();
 
 export async function processLostHoursMessage(
   messageText: string,
@@ -89,93 +94,14 @@ export async function processLostHoursMessage(
     }
 
     const { operator, amount, context } = command;
-    const rawValue = amount.toNumber();
-    const changeValue = operator === '+' ? rawValue : -rawValue;
-    logger.info('Detected lost-hours modification', {
+    const result = await updateChannelHours(
+      lostHoursChannelId,
+      config.slackApiToken,
       operator,
-      rawValue,
-      changeValue,
-      userId,
-    });
-
-    const channelInfo = await getSlackChannelInfo({
-      channel: lostHoursChannelId,
-      token: config.slackApiToken,
-    });
-
-    const currentTopic = channelInfo.topic;
-
-    const currentHours = parseTopicForHours(currentTopic, logger);
-
-    if (currentHours === null) {
-      logger.error('Failed to parse current hours from topic', undefined, {});
-      return {
-        status: ProcessingStatus.ERROR,
-        response:
-          'Sorry, I could not parse the current lost hours from the channel topic. The topic format may have changed.',
-      };
-    }
-
-    const newHours = operator === '+' ? currentHours.plus(amount) : currentHours.minus(amount);
-
-    if (newHours.lt(0)) {
-      logger.warn('Lost hours cannot go negative', {
-        currentHours: currentHours.toNumber(),
-        changeValue,
-        userId,
-      });
-      return {
-        status: ProcessingStatus.ERROR,
-        response: `Cannot subtract ${amount.toFixed()} hours. Current total is only ${formatNumberWithCommas(currentHours)} hours.`,
-      };
-    }
-
-    const totals = {
-      oldHours: currentHours.toNumber(),
-      newHours: newHours.toNumber(),
-      increment: changeValue,
-    };
-    const response = formatSuccessResponse(currentHours, newHours, operator, amount);
-    const newTopic = generateUpdatedTopic(currentTopic, newHours);
-
-    try {
-      await updateSlackChannelTopic({
-        channel: lostHoursChannelId,
-        topic: newTopic,
-        token: config.slackApiToken,
-      });
-    } catch (error) {
-      if (error instanceof MissingScopeError || error instanceof SlackRejection) throw error;
-      logger.warn('Lost-hours topic write could not be confirmed');
-      return {
-        status: ProcessingStatus.UNCERTAIN,
-        response:
-          'I couldn’t confirm the update. Check the channel topic before trying again to avoid counting those hours twice.',
-      };
-    }
-    try {
-      await updateSlackChannelDescription({
-        channel: lostHoursChannelId,
-        purpose: newTopic,
-        token: config.slackApiToken,
-      });
-    } catch {
-      logger.warn('Lost-hours purpose write could not be confirmed');
-      return {
-        status: ProcessingStatus.PARTIAL,
-        ...totals,
-        response:
-          response +
-          ' I saved the topic but couldn’t confirm the channel description. Don’t repeat the command.',
-      };
-    }
-
-    logger.info('Successfully updated lost hours', {
-      oldHours: totals.oldHours,
-      change: changeValue,
-      newHours: totals.newHours,
-      userId,
-    });
+      amount,
+      logger,
+    );
+    if (result.status !== ProcessingStatus.SUCCESS) return result;
 
     if (sourceChannel !== lostHoursChannelId) {
       const crossPostMessage = formatCrossPostMessage(userId, operator, amount, context);
@@ -199,11 +125,7 @@ export async function processLostHoursMessage(
       }
     }
 
-    return {
-      status: ProcessingStatus.SUCCESS,
-      response,
-      ...totals,
-    };
+    return result;
   } catch (error) {
     if (error instanceof MissingScopeError) {
       logger.error('Missing OAuth scope for lost-hours feature', error);
@@ -222,5 +144,110 @@ export async function processLostHoursMessage(
       status: ProcessingStatus.ERROR,
       response: 'Sorry, there was an error updating the lost hours. Please try again later.',
     };
+  }
+}
+
+async function updateChannelHours(
+  channel: string,
+  token: string,
+  operator: string,
+  amount: Big,
+  logger: Logger,
+): Promise<LostHoursResult> {
+  const rawValue = amount.toNumber();
+  const changeValue = operator === '+' ? rawValue : -rawValue;
+  logger.info('Detected lost-hours modification', {
+    operator,
+    rawValue,
+    changeValue,
+  });
+
+  if (updatingChannels.has(channel)) {
+    logger.warn('Lost-hours update already in progress');
+    return {
+      status: ProcessingStatus.ERROR,
+      response: 'I’m already updating the lost-hours topic. Check the total before trying again.',
+    };
+  }
+  updatingChannels.add(channel);
+  try {
+    const { topic: currentTopic } = await getSlackChannelInfo({ channel, token });
+
+    const currentHours = parseTopicForHours(currentTopic, logger);
+
+    if (currentHours === null) {
+      logger.error('Failed to parse current hours from topic');
+      return {
+        status: ProcessingStatus.ERROR,
+        response:
+          'Sorry, I could not parse the current lost hours from the channel topic. The topic format may have changed.',
+      };
+    }
+
+    const newHours = operator === '+' ? currentHours.plus(amount) : currentHours.minus(amount);
+
+    if (newHours.lt(0)) {
+      logger.warn('Lost hours cannot go negative', {
+        currentHours: currentHours.toNumber(),
+        changeValue,
+      });
+      return {
+        status: ProcessingStatus.ERROR,
+        response: `Cannot subtract ${amount.toFixed()} hours. Current total is only ${formatNumberWithCommas(currentHours)} hours.`,
+      };
+    }
+
+    const totals = {
+      oldHours: currentHours.toNumber(),
+      newHours: newHours.toNumber(),
+      increment: changeValue,
+    };
+    const response = formatSuccessResponse(currentHours, newHours, operator, amount);
+    const newTopic = generateUpdatedTopic(currentTopic, newHours);
+
+    try {
+      await updateSlackChannelTopic({
+        channel,
+        topic: newTopic,
+        token,
+      });
+    } catch (error) {
+      if (error instanceof MissingScopeError || error instanceof SlackRejection) throw error;
+      logger.warn('Lost-hours topic write could not be confirmed');
+      return {
+        status: ProcessingStatus.UNCERTAIN,
+        response:
+          'I couldn’t confirm the update. Check the channel topic before trying again to avoid counting those hours twice.',
+      };
+    }
+    try {
+      await updateSlackChannelDescription({
+        channel,
+        purpose: newTopic,
+        token,
+      });
+    } catch {
+      logger.warn('Lost-hours purpose write could not be confirmed');
+      return {
+        status: ProcessingStatus.PARTIAL,
+        ...totals,
+        response:
+          response +
+          ' I saved the topic but couldn’t confirm the channel description. Don’t repeat the command.',
+      };
+    }
+    logger.info('Successfully updated lost hours', {
+      oldHours: totals.oldHours,
+      change: changeValue,
+      newHours: totals.newHours,
+    });
+
+    return {
+      status: ProcessingStatus.SUCCESS,
+      response,
+      ...totals,
+    };
+  } finally {
+    updatingChannels.delete(channel);
   }
 }

@@ -11,7 +11,15 @@ If a check fails after promotion, inspect the active deployment before taking fu
 
 ## Configuring a separate installation
 
-The production workflow is restricted to mergesort/Camille. A fork needs its own Worker, KV namespace, secrets and repository guard. Never reuse the production bindings.
+Each community needs its own Slack app, Worker and KV namespace. The checked-in settings point to the original installation. Start with the [local setup](local_testing.md) and a disposable workspace.
+
+1. In your fork, change the Worker name, `vars.SLACK_COMMUNITY_ID`, `vars.API_HOST` and the IDs for the `kv` binding in [wrangler.jsonc](../camille-bot/wrangler.jsonc). Use separate storage for previews. Keep the binding name `kv`.
+2. Choose the [features](documentation.md#workspace-settings) your community wants. To try cleanup without keeping a history, enable `cleanLinks` and disable `linkTracking`. Leave lost hours off until you have a channel with a total in its topic.
+3. Run `pnpm test workspace.test` from the repository root. It checks feature names and boolean values, the workspace ID format, KV settings and misplaced Slack secrets. It cannot verify account ownership or installed permissions. Run `pnpm types:generate` and `pnpm check` before committing your settings and generated bindings.
+4. Configure your own Worker secrets for `SLACK_API_TOKEN`, `SLACK_SIGNING_SECRET`, `SLACK_BOT_ID` and, if enabled, `LOST_HOURS_CHANNEL_ID`. Keep local values in the ignored `camille-bot/.dev.vars`. Use the bot user ID for mentions.
+5. Before enabling releases in a fork, update the repository checks in [deploy.yml](../.github/workflows/deploy.yml) and [release.sh](../scripts/release.sh), the expected Worker name and smoke-test host in the release script, and the account fingerprint in [check-account.sh](../scripts/check-account.sh). Use the SHA-256 hex digest of your account ID without a trailing newline. Adapt the corresponding [release fixtures](../scripts/release.test.sh) and run `pnpm test:release`. Keep explicit dispatch and the account check in place.
+
+The release workflow expects an existing Worker with one active version serving all traffic. A new installation needs a separately authorized initial deployment through its own GitHub Actions workflow. The upstream workflow cannot provision a fork. Run `validate` before authorizing any release.
 
 ### Slack app configuration
 

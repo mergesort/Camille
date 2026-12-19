@@ -34,6 +34,8 @@ Camille is an extensible Slack bot designed to enhance community management and 
 
 ## Choosing features for your workspace
 
+Setting up Camille for another community? Start with the [installation checklist](project_docs/cloudflare_deployment.md#configuring-a-separate-installation). Run `pnpm test workspace.test` to check your tracked settings without connecting to Slack or Cloudflare.
+
 Each deployment serves one Slack workspace. Set `vars.SLACK_COMMUNITY_ID` in [wrangler.jsonc](camille-bot/wrangler.jsonc) and turn off anything you don’t want in `vars.FEATURES`. For instance, leave `cleanLinks` on and turn `linkTracking` off if you want Camille to clean links without keeping a history of who shared them.
 
 All eight switches default to on, including `blueskyUnfurls` for Bluesky previews. After changing them, run `pnpm types:generate` and `pnpm check`. Commit the updated configuration and generated types together. Changes take effect on deployment. See [workspace settings](project_docs/documentation.md#workspace-settings) for details.
@@ -76,6 +78,8 @@ Commit the root lockfile after changing dependencies. Dependabot proposes monthl
 ## Local development and releases
 
 Run `pnpm dev` for a local Worker with simulated KV. For Slack testing, follow the [local setup guide](project_docs/local_testing.md) with an isolated test workspace. See the [feature guide](project_docs/documentation.md) for behavior.
+
+For a missed reply, an unexpected score or an uncertain topic update, see [troubleshooting a callback](project_docs/documentation.md#troubleshooting-a-callback).
 
 Merging to main validates the Worker. Production deployment and rollback require [explicit GitHub Actions dispatch](project_docs/cloudflare_deployment.md).
 

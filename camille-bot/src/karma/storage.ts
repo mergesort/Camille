@@ -27,7 +27,9 @@ interface LeaderboardEntry {
  * Get karma points for a user
  */
 export async function getUserKarma(userId: string, storage: KVStore): Promise<KarmaData | null> {
-  return await storage.get<KarmaData>(`${KARMA_KEY_PREFIX}${userId}`);
+  const score = await storage.get<KarmaData>(`${KARMA_KEY_PREFIX}${userId}`);
+  if (score !== null && !Number.isSafeInteger(score.points)) throw new Error('Invalid karma score');
+  return score;
 }
 
 /**
@@ -39,6 +41,7 @@ export async function setUserKarma(
   updatedBy: string | undefined,
   storage: KVStore,
 ): Promise<void> {
+  if (!Number.isSafeInteger(points)) throw new Error('Invalid karma score');
   const karma: KarmaData = {
     points,
     lastUpdated: new Date().toISOString(),
@@ -57,16 +60,9 @@ export async function updateUserKarma(
   updatedBy: string | undefined,
   storage: KVStore,
 ): Promise<KarmaData> {
-  // Get current karma
-  const currentKarma = (await getUserKarma(userId, storage)) || {
-    points: 0,
-    lastUpdated: new Date().toISOString(),
-  };
-
-  // Update points
-  const newPoints = currentKarma.points + changeAmount;
-
-  // Store updated karma
+  const current = await getUserKarma(userId, storage);
+  const newPoints = (current?.points ?? 0) + changeAmount;
+  if (!Number.isSafeInteger(newPoints)) throw new Error('Invalid karma score');
   const updatedKarma: KarmaData = {
     points: newPoints,
     lastUpdated: new Date().toISOString(),
@@ -75,9 +71,6 @@ export async function updateUserKarma(
   };
 
   await storage.set(`${KARMA_KEY_PREFIX}${userId}`, updatedKarma);
-
-  // Update the leaderboard if this user might be in the top
-  await updateKarmaLeaderboard(userId, updatedKarma, storage);
 
   return updatedKarma;
 }
@@ -88,53 +81,7 @@ export async function updateUserKarma(
 const LEADERBOARD_KEY = 'karma:leaderboard';
 const LEADERBOARD_SIZE = 20; // Store more than we need to display
 
-/**
- * Update the karma leaderboard with a user's new score
- */
-async function updateKarmaLeaderboard(
-  userId: string,
-  karma: KarmaData,
-  storage: KVStore,
-): Promise<void> {
-  try {
-    // Get the current leaderboard
-    const leaderboard = (await storage.get<LeaderboardEntry[]>(LEADERBOARD_KEY)) || [];
-
-    // Ensure leaderboard is an array
-    if (!Array.isArray(leaderboard)) {
-      throw new Error('Leaderboard data is corrupted');
-    }
-
-    // Find if the user is already in the leaderboard
-    const user = leaderboard.find((entry) => entry.userId === userId);
-
-    if (user) {
-      // Update the user's score
-      user.points = karma.points;
-    } else {
-      // Add the user to the leaderboard
-      leaderboard.push({ userId, points: karma.points });
-    }
-
-    // Sort by points (highest first) and limit size
-    const sortedLeaderboard = leaderboard
-      .sort((a, b) => b.points - a.points)
-      .slice(0, LEADERBOARD_SIZE);
-
-    // Save the updated leaderboard
-    await storage.set(LEADERBOARD_KEY, sortedLeaderboard);
-  } catch {
-    console.error('Error updating karma leaderboard');
-  }
-}
-
-/**
- * Get karma leaderboard
- */
-export async function getKarmaLeaderboard(
-  storage: KVStore,
-  limit: number = 10,
-): Promise<Array<{ userId: string; karma: KarmaData }>> {
+async function readLeaderboard(storage: KVStore) {
   const leaderboard = await storage.get<LeaderboardEntry[]>(LEADERBOARD_KEY);
   if (leaderboard === null) return [];
   if (
@@ -148,11 +95,36 @@ export async function getKarmaLeaderboard(
     throw new Error('Invalid karma leaderboard');
   }
 
+  return leaderboard;
+}
+
+// Write the shared index once, after all of this message's score writes settle.
+export async function updateKarmaLeaderboard(
+  changes: ReadonlyMap<string, KarmaData>,
+  storage: KVStore,
+) {
+  const leaderboard = await readLeaderboard(storage);
+  const scores = new Map(leaderboard.map(({ userId, points }) => [userId, points]));
+  for (const [id, score] of changes) scores.set(id, score.points);
+  const entries = Array.from(scores, ([userId, points]) => ({ userId, points }));
+  if (entries.some((entry) => !Number.isSafeInteger(entry.points)))
+    throw new Error('Invalid karma leaderboard');
+  entries.sort((a, b) => b.points - a.points);
+  await storage.set(LEADERBOARD_KEY, entries.slice(0, LEADERBOARD_SIZE));
+}
+
+/**
+ * Get karma leaderboard
+ */
+export async function getKarmaLeaderboard(
+  storage: KVStore,
+  limit: number = 10,
+): Promise<Array<{ userId: string; karma: KarmaData }>> {
+  const leaderboard = await readLeaderboard(storage);
   const results: Array<{ userId: string; karma: KarmaData }> = [];
   for (const { userId } of leaderboard) {
     const karma = await getUserKarma(userId, storage);
     if (karma === null) continue;
-    if (!Number.isFinite(karma.points)) throw new Error('Invalid karma score');
     results.push({ userId, karma });
   }
   return results.sort((a, b) => b.karma.points - a.karma.points).slice(0, limit);

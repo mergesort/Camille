@@ -2,7 +2,7 @@ import type { Logger } from '../shared/logging/logger';
 import type { KVStore } from '../shared/storage/kv-store';
 import type { Config } from '../shared/config/config';
 import type { KarmaData } from './storage';
-import { updateUserKarma, getUserKarma } from './storage';
+import { updateKarmaLeaderboard, updateUserKarma, getUserKarma } from './storage';
 import { parseKarmaRequest, parseKarmaOperations, type KarmaOperation } from './commands';
 import { handleLeaderboardRequest } from './leaderboard';
 
@@ -87,6 +87,21 @@ async function applyKarmaOperations(
     }
   }
 
+  if (results.size) {
+    try {
+      await updateKarmaLeaderboard(results, storage);
+    } catch (error) {
+      // Scores are already saved. Retrying the award would apply it twice.
+      logger.error(
+        'Failed to update karma leaderboard',
+        error instanceof Error ? error : undefined,
+      );
+    }
+  }
+  logger.debug('Finished karma adjustments', {
+    requestedCount: operations.length,
+    appliedCount: results.size,
+  });
   return results;
 }
 
@@ -95,7 +110,7 @@ async function applyKarmaOperations(
  */
 function formatKarmaResponse(results: Map<string, KarmaData>): string {
   if (results.size === 0) {
-    return 'No karma changes were applied.';
+    return 'I couldn’t confirm any karma changes. Check the scores before trying again.';
   }
 
   const parts = [];

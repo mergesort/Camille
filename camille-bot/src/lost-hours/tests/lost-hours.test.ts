@@ -59,6 +59,27 @@ describe('Lost Hours Processing', () => {
     };
   });
 
+  test('an overlapping update cannot read the same topic and a failed write releases the channel', async () => {
+    const update = () =>
+      processLostHoursMessage(
+        '<#C12345678> +1',
+        'U123',
+        LOST_HOURS_CHANNEL_ID,
+        mockLogger,
+        mockConfig,
+      );
+    mockedGetSlackChannelInfo.mockResolvedValue({ topic: 'Cumulatively, 2 hours lost' });
+    let secondReply: string | null | undefined;
+    mockedUpdateSlackChannelTopic.mockImplementationOnce(async () => {
+      secondReply = (await update()).response;
+      throw new Error('timeout');
+    });
+    expect((await update()).status).toBe('uncertain');
+    expect(secondReply).toContain('already updating');
+    expect(mockedGetSlackChannelInfo).toHaveBeenCalledTimes(1);
+    expect((await update()).status).toBe('success');
+  });
+
   test('the next command can read every saved decimal total', async () => {
     let topic = 'Log. Cumulatively, 0 hours lost since 2017.';
     mockedGetSlackChannelInfo.mockImplementation(async () => ({ topic }));

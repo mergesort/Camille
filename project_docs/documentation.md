@@ -153,9 +153,26 @@ Camille acknowledges callbacks while the Worker finishes processing them with `w
 
 Shares and deletions have separate message-specific `link:<url-hash>:` keys. A share expires one week after the Slack message was posted, even if a retry writes it later. Deletion markers last a week from deletion. When comparison rules change, a link whose hash changes starts fresh. Camille skips stored links that no longer match and leaves them to expire. No cleanup job is needed. Camille ignores old `link:<normalized-url>` records and leaves them to expire within a week of their last write. When Slack marks a retry, Camille can finish recording the link without posting another context reply. KV is eventually consistent, so another Worker may briefly see an older result.
 
-Karma ignores malformed amounts like `+= 1.2.3`. It drops the fractional part of a valid amount and caps each change at 10 points. The karma leaderboard uses stored scores. An empty leaderboard and a storage failure produce different replies. Karma totals and lost-hours updates still use read-modify-write operations. Concurrent increments can overwrite one another and repeated events can count twice.
+Karma ignores malformed amounts like `+= 1.2.3`. It drops the fractional part of a valid amount and caps each change at 10 points. The karma leaderboard uses stored scores. An empty leaderboard and a storage failure produce different replies. Camille writes each score separately, then updates the leaderboard once with the confirmed scores from that message. A leaderboard failure can leave the ranking stale even when individual scores are correct. Camille skips malformed scores instead of overwriting them.
+
+When two lost-hours commands overlap in the same Worker instance, the second gets a busy reply before it reads the topic. The guard ends after the topic and purpose writes, including failures. It cannot coordinate other instances or manual edits. Simultaneous writes from separate instances can still overwrite each other. Repeated events can count twice.
 
 For lost hours, the topic holds the total. Write it as `1286.5` or `1,286.5`. Commands accept positive decimal amounts up to 1000, including `+= 1,000`. Separate any explanation from the amount with a space. Camille checks the whole amount before reading the topic and keeps decimal totals exact across updates. Camille leaves the topic and purpose alone if the commas are misplaced. If the topic changed but the purpose update failed, correct the purpose without repeating the command. If Slack didn’t confirm the topic update, check the topic before retrying.
+
+## Troubleshooting a callback
+
+In Cloudflare Workers logs, find `Authenticated Slack event` and follow its `eventId` through `Finished Slack event processing`. When Slack omits a usable ID, Camille assigns one for that delivery. The completion entry records `durationMs` even when a feature failed. Check earlier warnings and errors for the same ID. Sampling means a missing trace alone cannot establish whether Slack delivered an event.
+
+| Signal | What to check |
+| --- | --- |
+| `retryNum` or `retryReason` | Look for earlier deliveries of the same event. A retry can intentionally skip a link context reply. |
+| `SlackHttpError` with `status` 429 | Slack rate limited the request. Check which operation failed before repeating any command. |
+| `MissingScopeError` or `SlackRejection` | Check the app permissions and channel access for that operation. |
+| `Finished karma adjustments` | Compare `requestedCount` with `appliedCount`. Check individual scores before repeating any award. |
+| `Failed to update karma leaderboard` | Confirmed scores were saved. Do not resubmit the awards to repair the ranking. |
+| `Lost-hours command completed` | For `partial`, reconcile the purpose with the saved topic. For `uncertain`, read the topic before deciding whether another update is needed. |
+
+Use the event ID and operation when reporting an incident. Keep message bodies, full links, tokens and raw error responses out of reports.
 
 ## Environment Variables
 The following environment variables are required:

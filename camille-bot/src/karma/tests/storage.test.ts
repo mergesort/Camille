@@ -47,6 +47,17 @@ describe('Karma Storage', () => {
   });
 
   describe('setUserKarma', () => {
+    test('refuses unsafe totals before writing the score', async () => {
+      mockStorage.get.mockResolvedValueOnce({ points: Number.MAX_SAFE_INTEGER });
+      await expect(updateUserKarma(USER_1, 1, USER_2, mockStorage)).rejects.toThrow(
+        'Invalid karma score',
+      );
+      await expect(setUserKarma(USER_1, NaN, USER_2, mockStorage)).rejects.toThrow(
+        'Invalid karma score',
+      );
+      expect(mockStorage.set).not.toHaveBeenCalled();
+    });
+
     test('should store karma data for a user', async () => {
       const points = 42;
       const updatedBy = 'U98765';
