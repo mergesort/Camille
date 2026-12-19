@@ -7,37 +7,6 @@
 import { Buffer } from 'node:buffer';
 import * as crypto from 'node:crypto';
 
-export interface SlackApiClient {
-  postMessage(params: SlackPostMessageParams): Promise<any>;
-}
-
-export interface SlackPostMessageParams {
-  channel: string;
-  text: string;
-  blocks?: any[];
-  thread_ts?: string;
-}
-
-/**
- * Create a simple client for calling Slack APIs
- */
-export function createSlackClient(token: string): SlackApiClient {
-  return {
-    postMessage: async (params) => {
-      const response = await fetch('https://slack.com/api/chat.postMessage', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json; charset=utf-8',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify(params),
-      });
-
-      return await response.json();
-    },
-  };
-}
-
 /**
  * Verifies that a request is coming from Slack
  *
@@ -47,27 +16,27 @@ export function createSlackClient(token: string): SlackApiClient {
 export function verifySlackSignature(
   signature: string,
   timestamp: string,
-  body: string,
+  body: string | Uint8Array,
   signingSecret: string,
 ): boolean {
   // Check for required parameters
-  if (!signature || !timestamp || !signingSecret) {
+  if (!signature || !/^\d+$/.test(timestamp) || !signingSecret) {
     return false;
   }
 
   // Check timestamp freshness (within 5 minutes)
+  const requestTime = Number(timestamp);
   const currentTime = Math.floor(Date.now() / 1000);
-  if (Math.abs(currentTime - parseInt(timestamp)) > 60 * 5) {
+  if (!Number.isSafeInteger(requestTime) || Math.abs(currentTime - requestTime) > 60 * 5) {
     return false; // Request is older than 5 minutes
   }
 
-  // Create the signature base string
-  const baseString = `v0:${timestamp}:${body}`;
+  if (!/^v0=[a-f0-9]{64}$/.test(signature)) {
+    return false;
+  }
 
-  // Create the expected signature
   const hmac = crypto.createHmac('sha256', signingSecret);
-  const computedSignature = `v0=${hmac.update(baseString).digest('hex')}`;
-
-  // Compare signatures using a constant-time comparison to prevent timing attacks
-  return crypto.timingSafeEqual(Buffer.from(computedSignature), Buffer.from(signature));
+  hmac.update('v0:' + timestamp + ':');
+  hmac.update(body);
+  return crypto.timingSafeEqual(hmac.digest(), Buffer.from(signature.slice(3), 'hex'));
 }

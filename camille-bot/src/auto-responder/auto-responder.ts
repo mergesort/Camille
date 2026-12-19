@@ -1,12 +1,12 @@
 /**
  * Auto-Responder Implementation
  *
- * Suggests inclusive language and removes tracking parameters from shared links.
+ * Combines inclusive language guidance and clean links in a single reply.
  */
 
-import type { Logger } from '../shared/logging/logger';
-import type { Config } from '../shared/config/config';
+import type { Features } from '../shared/config/config';
 import { cleanSharedLinks } from './clean-links';
+import type { Logger } from '../shared/logging/logger';
 
 // Define trigger phrases to detect
 const TRIGGER_PATTERNS = [
@@ -34,27 +34,27 @@ export interface AutoResponderResult {
 }
 
 /**
- * Combine all suggestions for a message in one thread reply.
+ * Process a message to check if it contains trigger phrases for auto-response
  */
 export async function processMessageForAutoResponse(
   messageText: string,
   userId: string,
   logger: Logger,
-  _config: Config,
+  features: Features,
 ): Promise<AutoResponderResult> {
   try {
-    logger.debug('Processing message for auto-response', {
-      textPreview: messageText.substring(0, 50),
-      userId,
-    });
+    logger.debug('Processing message for auto-response', { userId });
 
     const responses: string[] = [];
-    if (TRIGGER_PATTERNS.some((pattern) => pattern.test(messageText))) {
+    if (
+      features.inclusiveLanguage &&
+      TRIGGER_PATTERNS.some((pattern) => pattern.test(messageText))
+    ) {
       logger.info('Detected inclusive language trigger in message', { userId });
       responses.push(INCLUSIVE_LANGUAGE_MESSAGE);
     }
 
-    const links = cleanSharedLinks(messageText);
+    const links = features.cleanLinks ? cleanSharedLinks(messageText) : [];
     if (links.length > 0) {
       const targets = links.map((link) => `<${link.replace(/&/g, '&amp;')}>`);
       responses.push(`I removed the known tracking parameters.\n${targets.join('\n')}`);

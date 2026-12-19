@@ -19,7 +19,8 @@ camille-bot/
 │   │   ├── logging/      # Logging infrastructure
 │   │   ├── slack/        # Slack integration
 │   │   └── storage/      # Data persistence
-│   └── __tests__/        # Top-level tests
+│   └── lost-hours/       # Lost hours tracking
+│       └── tests/        # Each module owns its suites and test helpers
 ├── scripts/              # Development scripts
 ├── tsconfig.json         # Worker configuration for TypeScript
 ├── tsconfig.test.json    # Jest types and test sources
@@ -109,43 +110,32 @@ Provides command guidance to users:
   - Autoresponder features
   - General help and tips
 
-## Implementation Details
+## Workspace settings
 
-### Event Handling
-The Slack event handler provides:
-- Signature verification for security
-- Challenge response handling for URL verification
-- Structured event processing
-- Message event routing to feature handlers
-- Support for in-line, threaded, and ephemeral responses based on message type
+The eight switches in `vars.FEATURES` apply to one workspace per deployment. Set each to `true` or `false`. Help only lists enabled commands.
 
-### Storage Layer
-Abstracts Cloudflare KV storage operations:
-- Simple get/set/delete operations
-- JSON serialization/deserialization
-- Type safety with generics
-- TTL-based expiration for links
+| Switch | What Camille does when it’s on |
+| --- | --- |
+| `help` | Replies privately to the person asking for help. |
+| `greetings` | Waves and replies in a thread when greeted directly. |
+| `inclusiveLanguage` | Suggests alternatives to phrases like “hey guys.” |
+| `cleanLinks` | Posts cleaned URLs in a thread without previews. |
+| `karma` | Updates scores and answers karma and leaderboard queries. |
+| `lostHours` | Updates the topic and purpose of the channel set in `LOST_HOURS_CHANNEL_ID`. Leave the channel unset to skip this feature. |
+| `linkTracking` | Records shares and deletions and replies with earlier discussions. Turning it off stops new work. Existing records expire on their own. |
+| `blueskyUnfurls` | Unfurls Bluesky posts for Slack’s `link_shared` event. |
 
-### Logging System
-Provides structured logging that works in both development and production:
-- Level-based logging (DEBUG, INFO, WARN, ERROR)
-- Context awareness
-- Timestamps
-- Error details with stack traces
+## Delivery and storage
 
-### Configuration
-Centralized access to environment variables and settings:
-- Type-safe configuration
-- Bot ID-aware command processing
-- Environment variable mapping
+Camille verifies the signature over the original bytes before parsing JSON. A missing signing secret returns 503. Missing, invalid or stale signatures return 401. Signed callbacks need the configured workspace ID. Only Slack’s signed URL challenge can omit it.
 
-### Slack Messaging
-Provides a set of utilities for sending various types of messages to Slack:
-- `sendSlackMessage`: Sends regular messages to channels/threads
-- `sendSlackEphemeralMessage`: Sends ephemeral messages visible only to specific users
-- `addSlackReaction`: Adds emoji reactions to messages
-- Message formatting options for various content types
-- Thread awareness and linking
+Camille acknowledges callbacks while the Worker finishes processing them with `waitUntil`. A failed Slack notification doesn’t cancel unrelated writes. Cloudflare samples 10% of requests. For a sampled callback, follow the Slack event ID from acknowledgement through feature decisions, completed Slack sends and background processing time. Link logs identify links by position within the message and report deletion counts. They omit message text, URLs and raw error details. The old diagnostic routes are gone.
+
+Shares and deletions have separate message-specific `link:<url-hash>:` keys. A share expires one week after the Slack message was posted, even if a retry writes it later. Deletion markers last a week from deletion. History starts fresh when this version is deployed. Camille ignores old `link:<normalized-url>` records and leaves them to expire within a week of their last write. When Slack marks a retry, Camille can finish recording the link without posting another context reply. KV is eventually consistent, so another Worker may briefly see an older result.
+
+The karma leaderboard uses stored scores. An empty leaderboard and a storage failure produce different replies. Karma totals and lost-hours updates still use read-modify-write operations. Concurrent increments can overwrite one another and repeated events can count twice.
+
+For lost hours, the topic holds the total. If the topic changed but the purpose update failed, correct the purpose without repeating the command. If Slack didn’t confirm the topic update, check the topic before retrying.
 
 ## Environment Variables
 The following environment variables are required:

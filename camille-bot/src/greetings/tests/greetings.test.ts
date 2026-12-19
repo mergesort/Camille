@@ -1,3 +1,4 @@
+import { allFeatures } from '../../shared/config/tests/test-features';
 /**
  * Tests for the greetings module
  */
@@ -20,6 +21,7 @@ const mockConfig: Config = {
   slackApiToken: 'test-token',
   slackSigningSecret: 'test-secret',
   slackBotId: 'U12345678',
+  features: allFeatures,
   slackCommunityId: 'T12345678',
 };
 

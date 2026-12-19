@@ -6,9 +6,9 @@ Work through one phase per pull request. Verify each milestone locally, record t
 
 - [x] 1. Project foundations. Start from main at 9e8f31b, share project instructions and the verification skill through dotagents, document contributor and operator workflows, and require explicit dispatch for production.
 - [x] 2. Development infrastructure. Reconcile tooling, pin Node and pnpm, generate Worker types, format separately, enable strict checks, unify CI, harden releases and group monthly Dependabot updates.
-- [ ] 3. Behavioral correctness. Reconcile Slack authentication, acknowledgement, retries, immutable link records, real leaderboard results, community flags, partial writes and independent feature failures.
-- [ ] 4. Testing. Preserve Jest coverage through Vitest migration, then audit fixtures, Worker integration and parser properties.
-- [ ] 5. Architecture. Separate runtime validation, Slack dispatch, transport and feature modules within one Worker.
+- [x] 3. Behavioral correctness. Reconcile Slack authentication, acknowledgement, retries, immutable link records, real leaderboard results, community flags, partial writes and independent feature failures.
+- [ ] 4. Testing. Preserve suite discovery and behavior through the Vitest migration. Audit test cases and fixtures, add Worker integration tests and check parser properties.
+- [ ] 5. Architecture. Split `shared/slack/events.ts` into request handling, authentication, event routing and message coordination. Move Bluesky unfurl orchestration to `bluesky-unfurl/` and keep Slack transport centralized within one Worker.
 - [ ] 6. Operations. Review storage consistency, safe native Cloudflare diagnostics and community onboarding.
 - [ ] 7. Final review. Audit correctness, test quality, complexity, performance and clean installation.
 
@@ -25,3 +25,27 @@ The Worker uses Node compatibility for crypto, so Worker types include Node whil
 During review, a simulated interrupted transfer returned the expected HTTP status and still allowed promotion. The release script now checks that both HTTP transfers finish successfully. The regression test failed before the fix and passed afterward.
 
 The local setup guide points to `camille-bot/.dev.vars`. An isolated Git check caught the unprotected root file before the fix and now covers both locations, named environments and the tracked template. The release guard accepted the account from the original workflow and rejected a different ID offline.
+
+## Behavioral correctness
+
+- [x] Verify Slack signatures before parsing, enforce workspace ownership and acknowledge independently of pending work.
+- [x] Centralize Slack calls, gate features and help together, and isolate independent failures.
+- [x] Distinguish rejected, uncertain and partially completed lost-hours writes.
+- [x] Read real leaderboard scores and start link history fresh with immutable message-specific records.
+- [x] Assess concurrency. Separate keys keep concurrent link shares distinct. KV score and leaderboard writes still race, and two Slack topic writers can read the same starting total. Evaluate per-user and per-channel coordination in phase 6. Whole-event deduplication would suppress recovery of unrelated work.
+
+A frozen offline install and local Worker smoke test covered signed callbacks and challenges, changed bytes, missing headers, wrong workspace, malformed JSON and removed debug routes. The local gate passed 237 Jest tests, type checks, lint, formatting, generated binding checks, simulated releases and a dry run. No live Slack or production operation ran.
+
+Review caught a mixed greeting and link where the greeting short-circuited history. That regression failed before the fix. Greetings now run alongside independent features. The follow-up also covers pending acknowledgements, reply placement, log redaction, foreign challenges, expired KV list entries, duplicate leaderboard IDs and a complete disabled Bluesky event. All 244 tests and the full local check passed.
+
+A failed history listing let a retry overwrite a known deletion, and a delayed share could outlive its deletion marker. Both regressions failed on the previous code. Camille now checks each message independently and expires shares a week after posting. The local check passed all 248 tests, including the KV expiration boundary and failed marker reads. KV can still return stale results during propagation.
+
+Simplified link processing and separated reply formatting from storage. A regression test showed one rejected deletion could end background processing while a second write was pending. Camille now waits for each deletion. A temporary comparison matched the prior replies, URLs, KV keys and expirations across 1,344 cases. Both earlier deletion reproductions and all 248 tests passed.
+
+Restored verbose Slack delivery and link diagnostics. A signed local Worker deletion produced six correlated entries with a successful KV marker and no private URL marker. The local check passed all 249 tests. Cloudflare sampling stays at 10%. No live Slack or production operations ran.
+
+Signed Slack fixtures reproduced unsafe retry advice after a topic write returned `internal_error` or `fatal_error`. Camille now asks the user to check the topic in both cases and when the error code is missing. The tests verify the threaded warning and that no second write follows. The full local check passed 252 tests with mocked Slack and a Worker dry run.
+
+Link history starts fresh at deployment. Only message-specific keys under `link:<url-hash>:` participate. Old URL keys expire naturally. Renamed the enabled Bluesky switch to `blueskyUnfurls` and regenerated the bindings. All 250 tests and the local check passed. A disposable copy caught a broad listing prefix, a dropped deletion marker across pages and a bypassed preview switch. The restored focused tests passed with mocked Slack.
+
+Each module keeps suites and helpers in `tests/`. Jest runs only `*.test.ts` there. The same 250 cases passed before and after the move. The Worker TypeScript project included zero test files and the test project included all 14. Oxlint rejected a direct import, a re-export and a dynamic import from Worker code in a disposable copy.

@@ -1,3 +1,4 @@
+import { getSlackUser } from '../shared/slack/messaging';
 /**
  * Karma System
  *
@@ -18,16 +19,6 @@ import {
   createLeaderboardRegex,
 } from '../shared/regex/patterns';
 
-// These regexes will be initialized with the bot ID when available
-let KARMA_QUERY_REGEX: RegExp | null = null;
-let LEADERBOARD_REGEX: RegExp | null = null;
-
-// Export regexes for testing
-export const getRuntimeRegexes = () => ({
-  KARMA_QUERY_REGEX,
-  LEADERBOARD_REGEX,
-});
-
 // Configuration
 // Maximum points that can be added/subtracted in a single operation
 // For multiple + or - characters:
@@ -39,42 +30,6 @@ const MAX_KARMA_CHANGE = 10;
 interface KarmaOperation {
   targetUserId: string;
   change: number;
-}
-
-/**
- * Initialize regex patterns based on bot ID if available
- * Exported for testing purposes
- */
-export function initializeRegexes(config?: Config, logger?: Logger): void {
-  // If regexes are already initialized or no config, return
-  if ((KARMA_QUERY_REGEX && LEADERBOARD_REGEX) || !config) {
-    return;
-  }
-
-  // If we have a bot ID, create regexes using the shared helpers
-  if (config.slackBotId) {
-    KARMA_QUERY_REGEX = createKarmaQueryRegex(config.slackBotId);
-    LEADERBOARD_REGEX = createLeaderboardRegex(config.slackBotId);
-
-    if (logger) {
-      logger.debug('Initialized karma regexes with bot ID', {
-        botId: config.slackBotId,
-        karmaQueryRegex: KARMA_QUERY_REGEX.toString(),
-        leaderboardRegex: LEADERBOARD_REGEX.toString(),
-      });
-    }
-  } else {
-    // Fallback to generic regexes if no bot ID provided
-    KARMA_QUERY_REGEX = createKarmaQueryRegex(undefined);
-    LEADERBOARD_REGEX = createLeaderboardRegex(undefined);
-
-    if (logger) {
-      logger.warn('No bot ID provided, using generic karma command regexes', {
-        karmaQueryRegex: KARMA_QUERY_REGEX.toString(),
-        leaderboardRegex: LEADERBOARD_REGEX.toString(),
-      });
-    }
-  }
 }
 
 /**
@@ -92,49 +47,41 @@ export async function processKarmaMessage(
   selfKarmaAttempt?: boolean | undefined;
 }> {
   logger.debug('Processing message for karma operations', {
-    messagePreview: message.substring(0, 50),
     hasBotId: Boolean(config?.slackBotId),
     botId: config?.slackBotId || 'none',
   });
 
-  // Initialize regexes with bot ID if available and not already initialized
-  initializeRegexes(config, logger);
+  const karmaQueryRegex = config ? createKarmaQueryRegex(config.slackBotId) : null;
+  const leaderboardRegex = config ? createLeaderboardRegex(config.slackBotId) : null;
 
   // Check if this is a karma query directed at our bot
-  if (KARMA_QUERY_REGEX && KARMA_QUERY_REGEX.test(message)) {
-    const match = message.match(KARMA_QUERY_REGEX);
+  const karmaQueryMatch = karmaQueryRegex?.exec(message);
+  if (karmaQueryRegex && karmaQueryMatch?.[1]) {
     logger.debug('Karma query regex test result', {
-      matches: !!match,
-      messagePreview: message.substring(0, 100),
-      regex: KARMA_QUERY_REGEX.toString(),
+      matches: true,
+      regex: karmaQueryRegex.toString(),
     });
 
-    if (match?.[1]) {
-      const targetUserId = match[1];
-      logger.debug('Karma query detected', {
-        targetUserId,
-        messagePreview: message.substring(0, 50),
-      });
-      return await handleKarmaQuery(targetUserId, storage, logger);
-    }
+    const targetUserId = karmaQueryMatch[1];
+    logger.debug('Karma query detected', {
+      targetUserId,
+    });
+    return await handleKarmaQuery(targetUserId, storage, logger);
   } else {
     logger.debug('Message did not match karma query regex', {
-      messagePreview: message.substring(0, 100),
-      regex: KARMA_QUERY_REGEX?.toString() || 'regex not initialized',
+      regex: karmaQueryRegex?.toString() || 'regex not initialized',
     });
   }
 
   // Check if this is a leaderboard request directed at our bot
-  if (LEADERBOARD_REGEX && LEADERBOARD_REGEX.test(message)) {
+  if (leaderboardRegex?.test(message)) {
     logger.debug('Leaderboard request detected', {
-      messagePreview: message.substring(0, 50),
-      regex: LEADERBOARD_REGEX.toString(),
+      regex: leaderboardRegex.toString(),
     });
-    return await handleLeaderboardRequest(storage, logger);
+    return await handleLeaderboardRequest(storage, logger, config?.slackApiToken);
   } else {
     logger.debug('Message did not match leaderboard regex', {
-      messagePreview: message.substring(0, 100),
-      regex: LEADERBOARD_REGEX?.toString() || 'regex not initialized',
+      regex: leaderboardRegex?.toString() || 'regex not initialized',
     });
   }
 
@@ -382,6 +329,7 @@ function checkForSelfKarmaAttempt(message: string, userId: string): boolean {
 async function handleLeaderboardRequest(
   storage: KVStore,
   logger: Logger,
+  slackApiToken?: string,
 ): Promise<{ response: string }> {
   logger.debug('Handling leaderboard request');
 
@@ -394,7 +342,7 @@ async function handleLeaderboardRequest(
     }
 
     // Format the leaderboard into a Slack message
-    const formattedMessage = await formatLeaderboardMessage(leaderboardData, storage, logger);
+    const formattedMessage = await formatLeaderboardMessage(leaderboardData, logger, slackApiToken);
 
     return { response: formattedMessage };
   } catch (error) {
@@ -411,16 +359,13 @@ async function handleLeaderboardRequest(
  */
 async function formatLeaderboardMessage(
   leaderboardData: Array<{ userId: string; karma: KarmaData }>,
-  storage: KVStore,
   logger: Logger,
+  slackApiToken?: string,
 ): Promise<string> {
-  // Sort the leaderboard by karma points (highest first)
-  const sortedData = [...leaderboardData].sort((a, b) => b.karma.points - a.karma.points);
-
   // Fetch user information from Slack for better display
-  const userInfoPromises = sortedData.map(async (entry) => {
+  const userInfoPromises = leaderboardData.map(async (entry) => {
     try {
-      const userInfo = await getUserInfo(entry.userId, storage, logger);
+      const userInfo = slackApiToken ? await getSlackUser(entry.userId, slackApiToken) : null;
       return {
         ...entry,
         displayName: userInfo?.real_name || userInfo?.name || `<@${entry.userId}>`,
@@ -455,41 +400,4 @@ async function formatLeaderboardMessage(
   });
 
   return message;
-}
-
-/**
- * Get user information from Slack API
- */
-async function getUserInfo(userId: string, storage: KVStore, logger: Logger): Promise<any> {
-  try {
-    const token = process.env['SLACK_API_TOKEN'];
-    if (!token) {
-      logger.error(
-        'Slack API token not available, consider updating this logic to get tokens from Cloudflare secrets',
-      );
-      return null;
-    }
-
-    const response = await fetch(`https://slack.com/api/users.info?user=${userId}`, {
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
-      },
-    });
-
-    const data = (await response.json()) as { ok: boolean; user?: any; error?: string };
-
-    if (!data.ok) {
-      logger.error(`Slack API error for user ${userId}:`, new Error(data.error || 'Unknown error'));
-      return null;
-    }
-
-    return data.user;
-  } catch (error) {
-    logger.error(
-      `Error fetching user info for ${userId}:`,
-      error instanceof Error ? error : new Error(String(error)),
-    );
-    return null;
-  }
 }

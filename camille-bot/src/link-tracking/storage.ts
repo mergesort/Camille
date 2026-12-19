@@ -4,9 +4,9 @@
  * Handles persistence of link data with automatic expiration
  */
 
-import type { KVStore, KVStoreOptions } from '../shared/storage/kv-store';
+import { createHash } from 'node:crypto';
+import type { KVStore } from '../shared/storage/kv-store';
 
-// Prefix for link keys in storage
 export const LINK_KEY_PREFIX = 'link:';
 
 // Interface for link data
@@ -19,43 +19,123 @@ export interface LinkData {
   thread_ts?: string | undefined; // Parent thread timestamp if message is in a thread
 }
 
-// One week in seconds (for TTL)
 const ONE_WEEK_IN_SECONDS = 7 * 24 * 60 * 60;
+const MIN_KV_EXPIRATION_SECONDS = 60;
+const LINK_ENTRY_PAGE_SIZE = 1000;
+
+const DELETION_SUFFIX = ':0-deleted';
+const SHARE_SUFFIX = ':1-share';
 
 /**
- * Store a link with expiration
- * If preserveOriginal is true (default), it will not overwrite an existing entry
+ * Store one immutable record per Slack message. Retries reuse the same key, while
+ * simultaneous shares use different keys and cannot overwrite one another.
  */
-export async function storeLink(
-  url: string,
-  data: LinkData,
-  storage: KVStore,
-  preserveOriginal: boolean = true,
-): Promise<void> {
-  const normalizedUrl = normalizeUrl(url);
-  const storageKey = `${LINK_KEY_PREFIX}${normalizedUrl}`;
-
-  if (preserveOriginal) {
-    // Check if an entry already exists
-    const existingData = await storage.get<LinkData>(storageKey);
-    if (existingData) {
-      // Don't overwrite the original reference
-      return;
-    }
+export async function storeLink(url: string, data: LinkData, storage: KVStore): Promise<boolean> {
+  // A late write must expire before the marker recorded when the message was deleted.
+  const postedAt = Math.floor(Number(data.messageId));
+  const now = Math.floor(Date.now() / 1000);
+  const expiration = postedAt + ONE_WEEK_IN_SECONDS;
+  if (
+    !Number.isFinite(postedAt) ||
+    postedAt > now ||
+    expiration <= now + MIN_KV_EXPIRATION_SECONDS
+  ) {
+    return false;
   }
 
-  const options: KVStoreOptions = {
-    expirationTtl: ONE_WEEK_IN_SECONDS,
-  };
-
-  await storage.set(storageKey, data, options);
+  await storage.set(
+    linkEntryKey(normalizeUrl(url), data.channelId, data.messageId, SHARE_SUFFIX),
+    data,
+    { expiration },
+  );
+  return true;
 }
 
-/**
- * Get link data
- */
+export async function hasProcessedLinkShare(
+  url: string,
+  channelId: string,
+  messageId: string,
+  storage: KVStore,
+): Promise<boolean> {
+  const normalizedUrl = normalizeUrl(url);
+  const [share, deletion] = await Promise.all([
+    storage.get<LinkData>(linkEntryKey(normalizedUrl, channelId, messageId, SHARE_SUFFIX)),
+    storage.get<boolean>(linkEntryKey(normalizedUrl, channelId, messageId, DELETION_SUFFIX)),
+  ]);
+  return share !== null || deletion !== null;
+}
+
+export async function recordLinkDeletion(
+  url: string,
+  channelId: string,
+  messageId: string,
+  storage: KVStore,
+): Promise<void> {
+  const normalizedUrl = normalizeUrl(url);
+  await storage.set(linkEntryKey(normalizedUrl, channelId, messageId, DELETION_SUFFIX), true, {
+    expirationTtl: ONE_WEEK_IN_SECONDS,
+  });
+}
+
+// The key order puts the earliest message first and its deletion marker before its share.
 export async function getLinkData(url: string, storage: KVStore): Promise<LinkData | null> {
-  return await storage.get<LinkData>(`${LINK_KEY_PREFIX}${normalizeUrl(url)}`);
+  const prefix = linkEntryPrefix(normalizeUrl(url));
+  const deletedEntries = new Set<string>();
+  let cursor: string | undefined;
+
+  do {
+    const page = await storage.list({
+      prefix,
+      limit: LINK_ENTRY_PAGE_SIZE,
+      ...(cursor ? { cursor } : {}),
+    });
+
+    for (const key of page.keys) {
+      if (key.endsWith(DELETION_SUFFIX)) {
+        deletedEntries.add(key.slice(0, -DELETION_SUFFIX.length));
+        continue;
+      }
+
+      if (key.endsWith(SHARE_SUFFIX)) {
+        const entry = key.slice(0, -SHARE_SUFFIX.length);
+        if (!deletedEntries.has(entry)) {
+          const share = await storage.get<LinkData>(key);
+          if (share) return share;
+        }
+      }
+    }
+
+    if (page.listComplete || !page.cursor) {
+      return null;
+    }
+    cursor = page.cursor;
+  } while (cursor);
+
+  return null;
+}
+
+function linkEntryPrefix(normalizedUrl: string): string {
+  const urlHash = createHash('sha256').update(normalizedUrl).digest('hex');
+  return `${LINK_KEY_PREFIX}${urlHash}:`;
+}
+
+function linkEntryKey(
+  normalizedUrl: string,
+  channelId: string,
+  messageId: string,
+  suffix: typeof DELETION_SUFFIX | typeof SHARE_SUFFIX,
+): string {
+  const messageHash = createHash('sha256').update(`${channelId}\0${messageId}`).digest('hex');
+  return `${linkEntryPrefix(normalizedUrl)}${sortableMessageId(messageId)}:${messageHash}${suffix}`;
+}
+
+function sortableMessageId(messageId: string): string {
+  const match = /^(\d+)\.(\d+)$/.exec(messageId);
+  if (!match?.[1] || !match[2]) {
+    return `~${createHash('sha256').update(messageId).digest('hex')}`;
+  }
+
+  return `${match[1].padStart(20, '0')}.${match[2].padEnd(20, '0')}`;
 }
 
 /**

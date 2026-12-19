@@ -32,6 +32,12 @@ Camille is an extensible Slack bot designed to enhance community management and 
 - Comprehensive command documentation
 - Organized by feature category
 
+## Choosing features for your workspace
+
+Each deployment serves one Slack workspace. Set `vars.SLACK_COMMUNITY_ID` in [wrangler.jsonc](camille-bot/wrangler.jsonc) and turn off anything you don’t want in `vars.FEATURES`. For instance, leave `cleanLinks` on and turn `linkTracking` off if you want Camille to clean links without keeping a history of who shared them.
+
+All eight switches default to on, including `blueskyUnfurls` for Bluesky previews. After changing them, run `pnpm types:generate` and `pnpm check`. Commit the updated configuration and generated types together. Changes take effect on deployment. See [workspace settings](project_docs/documentation.md#workspace-settings) for details.
+
 ## Getting started
 
 Use the Node version in `.nvmrc` and pnpm 10.33.0 as pinned in `package.json`. Run commands at the repository root. Tests and dry runs require no Slack or Cloudflare credentials.
@@ -48,6 +54,8 @@ pnpm check
 If you manage Node without nvm, select the version in `.nvmrc` first. If Corepack is unavailable, install the pinned pnpm version separately.
 
 ## Contributing
+
+Keep tests in a `tests/` folder beside the code they exercise. For instance, `src/link-tracking/tests/links.test.ts` runs as a suite and `src/link-tracking/tests/test-store.ts` supplies its in-memory store. Only `*.test.ts` files inside these folders run as suites. Worker code can’t import test helpers.
 
 Run `pnpm check` before opening a PR. It checks project links, formatting, lint rules, generated types, Worker and test TypeScript, Jest, simulated releases and the Worker bundle. GitHub Actions runs this gate and validates workflow syntax. Include the behavior you verified in your PR.
 

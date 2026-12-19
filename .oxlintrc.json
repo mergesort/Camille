@@ -1,6 +1,36 @@
 {
   "plugins": ["typescript", "promise"],
-  "categories": { "correctness": "error", "suspicious": "error" },
-  "rules": { "typescript/consistent-type-imports": "error", "promise/param-names": "error" },
-  "ignorePatterns": ["**/worker-configuration.d.ts", "**/dist/**", "**/.wrangler/**"]
+  "categories": {
+    "correctness": "error",
+    "suspicious": "error"
+  },
+  "rules": {
+    "typescript/consistent-type-imports": "error",
+    "promise/param-names": "error"
+  },
+  "ignorePatterns": ["**/worker-configuration.d.ts", "**/dist/**", "**/.wrangler/**"],
+  "overrides": [
+    {
+      "files": ["camille-bot/src/**/*.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**/tests", "**/tests/**"],
+                "message": "Worker code cannot import test files."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["camille-bot/src/**/tests/**/*.ts"],
+      "rules": {
+        "no-restricted-imports": "off"
+      }
+    }
+  ]
 }

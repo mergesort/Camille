@@ -33,6 +33,7 @@ This guide will walk you through setting up and testing the Camille Bot locally.
    - `mpim:history` - View messages in group direct messages
    - `reactions:read` - View emoji reactions
    - `reactions:write` - Add and edit emoji reactions
+   - For Bluesky previews, add `links:read` and `links:write`, register `bsky.app` for unfurling and subscribe to `link_shared`.
    - `users:read` - View people in the workspace
 
 ## Step 2: Configure Local Environment
@@ -76,7 +77,7 @@ The Signing Secret is used to verify that requests are coming from Slack:
 
 Run `pnpm dev` from the repository root. Wrangler uses local KV without creating a remote namespace. To expose the Worker to Slack, stop the local server and run `pnpm dev-local` with an authenticated ngrok CLI. The script starts a tunnel on port 8787, prints the event URL, then starts Wrangler. It leaves local configuration unchanged.
 
-Use a disposable test workspace. The current handler does not reject every missing-signature case. Keep the tunnel private to your test where possible and stop it immediately after testing.
+Use a disposable test workspace. Unsigned requests should return 401. A signed event from a different workspace should return 403. Keep the tunnel private to your test where possible and stop it immediately after testing.
 
 ## Step 4: Enable Event Subscriptions
 

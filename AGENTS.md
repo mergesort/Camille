@@ -32,13 +32,13 @@ This file contains durable guidance for agents working in this repository. See h
 
 ## Product contracts and targets
 
-Workspace rejection and immutable link records are planned for phase 3. Verify current behavior before assuming these protections exist.
+Keep feature switches in `vars.FEATURES`. Each switch controls both the work the feature does and the help people see.
 
 - Preserve the lightweight custom Slack integration. Do not introduce Slack Bolt without a documented architectural decision; keep outbound Slack calls centralized in `src/shared/slack/messaging.ts`.
 - Slack delivery semantics are product-critical: authenticate the untouched request body, acknowledge valid events promptly with `ExecutionContext.waitUntil`, retain safe retry metadata, and ignore bot-authored events to prevent loops.
-- Camille is a single-workspace deployment. Accept signed Slack envelopes only when `team_id` matches the configured `SLACK_COMMUNITY_ID`.
+- Camille is a single-workspace deployment. Accept signed Slack event callbacks only when `team_id` matches the configured `SLACK_COMMUNITY_ID`.
 - Do not restore whole-event KV deduplication casually. It was tried after a Slack retry incident and deliberately removed; link tracking owns narrower same-message idempotency because its writes need retry protection.
-- Link shares and deletion markers use immutable, message-specific `link-entry:` KV records so concurrent Worker isolates cannot overwrite or resurrect one another. Keep legacy `link:` records readable until their TTLs expire; do not replace this with a URL-keyed read-then-write flow.
+- Keep immutable shares and deletion markers specific to each Slack message. Scope KV listings to the full `link:<url-hash>:` prefix so unrelated URLs stay isolated. Never read, rewrite or delete the old URL-keyed records.
 - Preserve established response placement: help is ephemeral; karma is top-level unless its source is threaded; greetings, inclusive-language responses, lost-hours confirmations, and link context remain threaded.
 - Treat link parsing as a behavior contract. Changes must retain coverage for decimals and IP addresses, code blocks, Slack link forms, bare-domain mentions, duplicates, and retries.
 - X/Twitter rewriting was intentionally removed in 2026. Do not reintroduce it incidentally.
