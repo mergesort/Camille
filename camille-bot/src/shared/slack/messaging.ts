@@ -6,7 +6,9 @@ const resultSchema = v.object({
   ok: v.boolean(),
   error: optionalText,
   needed: optionalText,
-  message: v.optional(v.unknown()),
+  messages: v.optional(v.unknown()),
+  has_more: v.optional(v.unknown()),
+  response_metadata: v.optional(v.unknown()),
   user: v.optional(v.unknown()),
   channel: v.optional(v.unknown()),
 });
@@ -51,26 +53,58 @@ async function slackRequest(
   throw new SlackRejection(message, error);
 }
 
-const sourceSchema = v.object({
-  ts: v.string(),
-  text: v.string(),
-  subtype: v.optional(v.string()),
+const historySchema = v.object({
+  messages: v.array(
+    v.object({
+      ts: v.string(),
+      channel: v.optional(v.string()),
+      text: v.optional(v.string()),
+      subtype: v.optional(v.string()),
+    }),
+  ),
+  has_more: v.optional(v.boolean()),
+  response_metadata: v.optional(v.object({ next_cursor: v.optional(v.string()) })),
 });
 
-// reactions.get addresses a single message, including a reply in a thread.
-export async function readSlackMessage(channel: string, timestamp: string, token: string) {
-  const query = new URLSearchParams({ channel, timestamp });
+export async function readSlackMessage(
+  channel: string,
+  timestamp: string,
+  token: string,
+  thread?: string,
+) {
+  const parent = thread && thread !== timestamp ? thread : undefined;
+  // A replies page can include the parent alongside the requested reply.
+  const query = new URLSearchParams({
+    channel,
+    oldest: timestamp,
+    latest: timestamp,
+    inclusive: 'true',
+    limit: parent ? '2' : '1',
+  });
+  if (parent) query.set('ts', parent);
+  const method = parent ? 'conversations.replies' : 'conversations.history';
   try {
     const result = await slackRequest(
-      'reactions.get?' + query.toString(),
+      method + '?' + query.toString(),
       token,
       'Failed to verify link source',
-      'reactions:read',
+      'conversation history',
     );
-    const message = v.parse(sourceSchema, result.message);
-    if (result.channel !== channel || message.ts !== timestamp)
-      throw new Error('Unexpected Slack message');
+    const page = v.parse(historySchema, result);
+    if (page.messages.some((item) => item.channel !== undefined && item.channel !== channel))
+      throw new Error('Unexpected Slack channel');
+    const message = page.messages.find((item) => item.ts === timestamp);
+    if (!message) {
+      if (
+        page.has_more === false &&
+        !page.response_metadata?.next_cursor &&
+        page.messages.every((item) => item.ts === parent)
+      )
+        return null;
+      throw new Error('Incomplete Slack history');
+    }
     if (message.subtype === 'tombstone' || message.subtype === 'message_deleted') return null;
+    if (message.text === undefined) throw new Error('Missing Slack message text');
     return message.text;
   } catch (error) {
     if (error instanceof SlackRejection && error.code === 'message_not_found') return null;

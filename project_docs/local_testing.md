@@ -31,7 +31,6 @@ This guide will walk you through setting up and testing the Camille Bot locally.
    - `groups:write` - Manage private channels and create new ones
    - `im:history` - View messages in direct messages
    - `mpim:history` - View messages in group direct messages
-   - `reactions:read` - Verify the original message before sending link context
    - `reactions:write` - Add and edit emoji reactions
    - For Bluesky previews, add `links:read` and `links:write`, register `bsky.app` for unfurling and subscribe to `link_shared`.
    - `users:read` - View people in the workspace

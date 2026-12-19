@@ -110,7 +110,8 @@ export async function handleMessage(
       attempt('Link tracking failed', async () => {
         const result = await processMessageLinks(message, storage, logger, {
           suppressContextResponse: retry,
-          readSource: ({ channelId, messageId }) => readSlackMessage(channelId, messageId, token),
+          readSource: ({ channelId, messageId, thread_ts }) =>
+            readSlackMessage(channelId, messageId, token, thread_ts),
         });
         if (result.response) {
           await sendSlackMessage({ ...reply, text: result.response });

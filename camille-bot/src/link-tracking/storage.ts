@@ -25,7 +25,7 @@ const ONE_WEEK_IN_SECONDS = 7 * 24 * 60 * 60;
 const MIN_KV_EXPIRATION_SECONDS = 60;
 const LINK_ENTRY_PAGE_SIZE = 1000;
 
-const DELETION_PREFIX = 'link-deleted:';
+const DELETION_PREFIX = LINK_KEY_PREFIX + 'deleted:';
 // Honor per-URL markers written by earlier Workers until they expire.
 const DELETION_SUFFIX = ':0-deleted';
 const SHARE_SUFFIX = ':1-share';

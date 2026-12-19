@@ -37,7 +37,7 @@ describe('Link Tracking', () => {
         };
         mockKVStore.list.mockRejectedValue(new Error('history unavailable'));
         mockKVStore.get.mockImplementation(async (key: string) =>
-          deleted && key.startsWith('link-deleted:') ? true : null,
+          deleted && key.startsWith('link:deleted:') ? true : null,
         );
         const result = await processMessageLinks(message, mockKVStore, mockLogger, liveSource);
         expect(result.response).toBeUndefined();
@@ -47,7 +47,7 @@ describe('Link Tracking', () => {
 
     test('skips the share when its deletion status is unavailable', async () => {
       mockKVStore.get.mockImplementation(async (key: string) => {
-        if (key.startsWith('link-deleted:')) throw new Error('marker unavailable');
+        if (key.startsWith('link:deleted:')) throw new Error('marker unavailable');
         return null;
       });
       const result = await processMessageLinks(

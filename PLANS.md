@@ -117,6 +117,10 @@ Review after the first CI run reproduced missing feedback for partial karma chan
 
 The review of #26 found a duplicate karma setter with no callers outside its test. The unsafe score checks now exercise the same update path as the bot.
 
-Signed callbacks reproduced a stale reply when Slack omitted the original message or the text had changed. One channel and timestamp marker now covers every share from that post. Before replying, Camille checks up to three distinct Slack sources and shares the result across URLs in the same event. Missing messages get a marker. A failed lookup leaves the source eligible for the next request. Check the bot's `reactions:read` scope before release.
+Signed callbacks reproduced a stale reply when Slack omitted the original message or the text had changed. One channel and timestamp marker now covers every share from that post. Before replying, Camille checks up to three distinct Slack sources and shares the result across URLs in the same event. Missing messages get a marker. A failed lookup leaves the source eligible for the next request.
 
 A clean offline install passed the local gate and all 376 tests in both normal and shuffled order. The Worker dry run measured 29.94 KiB gzip. Tests caught all twelve deliberate regressions in a separate copy, and all 373 unit tests passed after restoration. Slack responses were mocked throughout.
+
+The follow-up uses Slack history scopes and stores one marker under `link:deleted:<message-hash>`. Signed fixtures cover a deleted thread reply whose parent contains the same URL, incomplete history and invalid pagination data. A complete lookup that only returns the parent can retire the missing reply. An inconclusive lookup leaves the share eligible for a later check.
+
+The updated local gate passed 381 tests in 16 suites and the Worker dry run measured 30.38 KiB gzip. Slack history responses were mocked.

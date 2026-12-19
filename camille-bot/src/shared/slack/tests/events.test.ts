@@ -103,8 +103,7 @@ describe('signed feature dispatch', () => {
     fetchMock.mockResolvedValueOnce(
       Response.json({
         ok: true,
-        channel: event.channel,
-        message: { ...event, ts: '1712345676.000001' },
+        messages: [{ ...event, ts: '1712345676.000001' }],
       }),
     );
     await handleSlackEvent(signedEvent({ ...event, ts: '1712345679.000001' }), withHistory);
@@ -162,17 +161,21 @@ describe('signed feature dispatch', () => {
 
   test.each([
     ['missing', { ok: false, error: 'message_not_found' }],
-    ['wrong channel', { ok: true, channel: 'CWRONG', message }],
+    ['wrong channel', { ok: true, messages: [{ ...message, channel: 'CWRONG' }] }],
+    ['empty history', { ok: true, messages: [], has_more: false }],
+    ['partial history', { ok: true, messages: [], has_more: true }],
+    [
+      'another page',
+      { ok: true, messages: [], has_more: false, response_metadata: { next_cursor: 'next' } },
+    ],
+    [
+      'invalid cursor',
+      { ok: true, messages: [], has_more: false, response_metadata: { next_cursor: 42 } },
+    ],
     ['missing scope', { ok: false, error: 'missing_scope' }],
-    [
-      'wrong message',
-      { ok: true, channel: message.channel, message: { ...message, ts: '1712345610.000001' } },
-    ],
-    [
-      'deleted',
-      { ok: true, channel: message.channel, message: { ...message, subtype: 'tombstone' } },
-    ],
-    ['edited', { ok: true, channel: message.channel, message: { ...message, text: 'edited' } }],
+    ['wrong message', { ok: true, messages: [{ ...message, ts: '1712345610.000001' }] }],
+    ['deleted', { ok: true, messages: [{ ...message, subtype: 'tombstone' }] }],
+    ['edited', { ok: true, messages: [{ ...message, text: 'edited' }] }],
     ['malformed', { ok: true }],
   ])('keeps the new share and suppresses context (%s)', async (reason, result) => {
     const handler = {
@@ -184,10 +187,10 @@ describe('signed feature dispatch', () => {
     fetchMock.mockResolvedValueOnce(Response.json(result));
     await handleSlackEvent(signedEvent({ ...message, channel: 'COTHER' }), handler);
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
-      'https://slack.com/api/reactions.get?channel=C12345678&timestamp=1712345678.123456',
+      'https://slack.com/api/conversations.history?channel=C12345678&oldest=1712345678.123456&latest=1712345678.123456&inclusive=true&limit=1',
     ]);
-    const markers = handler.storage.entries.filter(([key]) => key.startsWith('link-deleted:'));
-    expect(markers).toHaveLength(reason === 'missing' || reason === 'deleted' ? 1 : 0);
+    const markers = handler.storage.entries.filter(([key]) => key.startsWith('link:deleted:'));
+    expect(markers).toHaveLength(['missing', 'empty history', 'deleted'].includes(reason) ? 1 : 0);
     expect(handler.storage.entries).toContainEqual([
       expect.any(String),
       expect.objectContaining({ channelId: 'COTHER' }),
@@ -208,12 +211,12 @@ describe('signed feature dispatch', () => {
     expect(fetchMock).not.toHaveBeenCalled();
     fetchMock
       .mockResolvedValueOnce(Response.json({ ok: false, error: 'message_not_found' }))
-      .mockResolvedValueOnce(Response.json({ ok: true, channel: second.channel, message: second }));
+      .mockResolvedValueOnce(Response.json({ ok: true, messages: [second] }));
     await handleSlackEvent(signedEvent({ ...first, ts: message.ts }), handler);
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(fetchMock.mock.calls[2]?.[1].body).toContain('p1712345677000001');
     expect(fetchMock.mock.calls[2]?.[1].body).not.toContain('p1712345676000001');
-    expect(handler.storage.entries.filter(([key]) => key.startsWith('link-deleted:'))).toHaveLength(
+    expect(handler.storage.entries.filter(([key]) => key.startsWith('link:deleted:'))).toHaveLength(
       1,
     );
   });
@@ -225,11 +228,30 @@ describe('signed feature dispatch', () => {
     fetchMock.mockResolvedValueOnce(new Response(null, { status: 429 }));
     await handleSlackEvent(signedEvent({ ...original, ts: '1712345677.000001' }), handler);
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    fetchMock.mockResolvedValueOnce(
-      Response.json({ ok: true, channel: original.channel, message: original }),
-    );
+    fetchMock.mockResolvedValueOnce(Response.json({ ok: true, messages: [original] }));
     await handleSlackEvent(signedEvent({ ...original, ts: message.ts }), handler);
     expect(fetchMock.mock.calls[2]?.[1].body).toContain('p1712345676000001');
+  });
+
+  test('a thread parent with the same URL cannot stand in for a deleted reply', async () => {
+    const handler = { ...options, storage: createMemoryStore() };
+    const reply = { ...message, text: '<https://example.org/a>', thread_ts: '1712345600.000001' };
+    await handleSlackEvent(signedEvent(reply), handler);
+    fetchMock.mockResolvedValueOnce(
+      Response.json({
+        ok: true,
+        messages: [{ ts: reply.thread_ts, text: reply.text }],
+        has_more: false,
+      }),
+    );
+    await handleSlackEvent(
+      signedEvent({ ...message, channel: 'COTHER', text: reply.text }),
+      handler,
+    );
+    expect(fetchMock.mock.calls.map(([url]) => new URL(url).pathname)).toEqual([
+      '/api/conversations.replies',
+    ]);
+    expect(handler.storage.entries.some(([key]) => key.startsWith('link:deleted:'))).toBe(true);
   });
 
   test('honors deletions even without a Slack API token', async () => {
@@ -245,7 +267,7 @@ describe('signed feature dispatch', () => {
     });
     expect(response.status).toBe(200);
     expect(options.storage.set).toHaveBeenCalledWith(
-      expect.stringMatching(/^link-deleted:[a-f0-9]{64}$/),
+      expect.stringMatching(/^link:deleted:[a-f0-9]{64}$/),
       true,
       expect.objectContaining({ expirationTtl: 604800 }),
     );
@@ -271,7 +293,7 @@ describe('signed feature dispatch', () => {
       hasProcessedLinkShare(url, message.channel, deletionTs, linkStorage),
     ).resolves.toBe(false);
     expect(linkStorage.entries).toHaveLength(1);
-    expect(linkStorage.entries[0]?.[0]).toMatch(/^link-deleted:[a-f0-9]{64}$/);
+    expect(linkStorage.entries[0]?.[0]).toMatch(/^link:deleted:[a-f0-9]{64}$/);
   });
 
   test('acknowledges Slack while the reply is pending and keeps it alive with waitUntil', async () => {
@@ -415,8 +437,10 @@ describe('signed feature dispatch', () => {
     fetchMock.mockResolvedValueOnce(
       Response.json({
         ok: true,
-        channel: message.channel,
-        message: { ...share, ts: '1712345610.000001' },
+        messages: [
+          { ts: '1712345600.000001', text: 'Parent' },
+          { text: share.text, ts: '1712345610.000001', thread_ts: '1712345600.000001' },
+        ],
       }),
     );
     for (const [event_id, event] of [
@@ -442,6 +466,9 @@ describe('signed feature dispatch', () => {
       await handleSlackEvent(request, { ...options, logger: eventLogger, storage: linkStorage });
     }
     expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      'https://slack.com/api/conversations.replies?channel=C12345678&oldest=1712345610.000001&latest=1712345610.000001&inclusive=true&limit=2&ts=1712345600.000001',
+    );
     expect(linkStorage.entries).toHaveLength(3);
     const lines = log.mock.calls.map(([line]) => JSON.parse(line));
     expect(lines).toContainEqual(
@@ -685,9 +712,7 @@ describe('signed feature dispatch', () => {
     const first = { ...message, text: '<https://youtu.be/abc?t=45>' };
     fetchMock.mockImplementation(async (url: string) =>
       Response.json(
-        url.includes('reactions.get?')
-          ? { ok: true, channel: first.channel, message: first }
-          : { ok: true },
+        url.includes('conversations.history?') ? { ok: true, messages: [first] } : { ok: true },
       ),
     );
     await handleSlackEvent(signedEvent(first), handler);
