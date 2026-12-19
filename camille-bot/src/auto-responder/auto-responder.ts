@@ -40,8 +40,12 @@ export function processMessageForAutoResponse(
 
   const links = features.cleanLinks ? cleanSharedLinks(messageText) : [];
   if (links.length > 0) {
+    const heading =
+      links.length === 1
+        ? "Here's a link with tracking parameters removed"
+        : 'Here are the links with tracking parameters removed';
     const targets = links.map((link) => `<${link.replace(/&/g, '&amp;')}>`);
-    responses.push(`I removed the known tracking parameters.\n${targets.join('\n')}`);
+    responses.push(`${heading}\n${targets.join('\n')}`);
   }
 
   return responses.join('\n\n') || undefined;
