@@ -25,6 +25,8 @@ const ONE_WEEK_IN_SECONDS = 7 * 24 * 60 * 60;
 const MIN_KV_EXPIRATION_SECONDS = 60;
 const LINK_ENTRY_PAGE_SIZE = 1000;
 
+const DELETION_PREFIX = 'link-deleted:';
+// Honor per-URL markers written by earlier Workers until they expire.
 const DELETION_SUFFIX = ':0-deleted';
 const SHARE_SUFFIX = ':1-share';
 
@@ -60,29 +62,38 @@ export async function hasProcessedLinkShare(
   storage: KVStore,
 ): Promise<boolean> {
   const normalizedUrl = normalizeUrl(url);
-  const [share, deletion] = await Promise.all([
+  const [share, oldDeletion, deletion] = await Promise.all([
     storage.get<LinkData>(linkEntryKey(normalizedUrl, channelId, messageId, SHARE_SUFFIX)),
     storage.get<boolean>(linkEntryKey(normalizedUrl, channelId, messageId, DELETION_SUFFIX)),
+    storage.get<boolean>(deletionKey(channelId, messageId)),
   ]);
-  return share !== null || deletion !== null;
+  return share !== null || oldDeletion !== null || deletion !== null;
 }
 
 export async function recordLinkDeletion(
-  url: string,
   channelId: string,
   messageId: string,
   storage: KVStore,
 ): Promise<void> {
-  const normalizedUrl = normalizeUrl(url);
-  await storage.set(linkEntryKey(normalizedUrl, channelId, messageId, DELETION_SUFFIX), true, {
+  await storage.set(deletionKey(channelId, messageId), true, {
     expirationTtl: ONE_WEEK_IN_SECONDS,
   });
 }
 
 // The key order puts the earliest message first and its deletion marker before its share.
-export async function getLinkData(url: string, storage: KVStore): Promise<LinkData | null> {
+export async function getLinkData(
+  url: string,
+  storage: KVStore,
+  context?: {
+    current: { channel: string; ts: string };
+    accept: (share: LinkData) => Promise<boolean>;
+  },
+): Promise<LinkData | null> {
   const normalizedUrl = normalizeUrl(url);
   const prefix = linkEntryPrefix(normalizedUrl);
+  const currentKey =
+    context &&
+    linkEntryKey(normalizedUrl, context.current.channel, context.current.ts, SHARE_SUFFIX);
   const deletedEntries = new Set<string>();
   let cursor: string | undefined;
 
@@ -99,15 +110,14 @@ export async function getLinkData(url: string, storage: KVStore): Promise<LinkDa
         continue;
       }
 
-      if (key.endsWith(SHARE_SUFFIX)) {
-        const entry = key.slice(0, -SHARE_SUFFIX.length);
-        if (!deletedEntries.has(entry)) {
-          const share = await storage.get<LinkData>(key);
-          // Older hashes could group unrelated search terms or playback times.
-          if (typeof share?.url === 'string' && normalizeUrl(share.url) === normalizedUrl)
-            return share;
-        }
-      }
+      if (key === currentKey || !key.endsWith(SHARE_SUFFIX)) continue;
+      if (deletedEntries.has(key.slice(0, -SHARE_SUFFIX.length))) continue;
+      const share = await storage.get<LinkData>(key);
+      // Older hashes could group unrelated search terms or playback times.
+      if (typeof share?.url !== 'string' || normalizeUrl(share.url) !== normalizedUrl) continue;
+      if (typeof share.channelId !== 'string' || typeof share.messageId !== 'string') continue;
+      if (await storage.get<boolean>(deletionKey(share.channelId, share.messageId))) continue;
+      if (!context || (await context.accept(share))) return share;
     }
 
     if (page.listComplete || !page.cursor) {
@@ -124,13 +134,23 @@ function linkEntryPrefix(normalizedUrl: string): string {
   return `${LINK_KEY_PREFIX}${urlHash}:`;
 }
 
+function messageIdentity(channelId: string, messageId: string) {
+  return createHash('sha256')
+    .update(channelId + '\0' + messageId)
+    .digest('hex');
+}
+
+function deletionKey(channelId: string, messageId: string) {
+  return DELETION_PREFIX + messageIdentity(channelId, messageId);
+}
+
 function linkEntryKey(
   normalizedUrl: string,
   channelId: string,
   messageId: string,
   suffix: typeof DELETION_SUFFIX | typeof SHARE_SUFFIX,
 ): string {
-  const messageHash = createHash('sha256').update(`${channelId}\0${messageId}`).digest('hex');
+  const messageHash = messageIdentity(channelId, messageId);
   return `${linkEntryPrefix(normalizedUrl)}${sortableMessageId(messageId)}:${messageHash}${suffix}`;
 }
 

@@ -6,7 +6,7 @@ import { handleMessage } from './message';
 
 type SlackEvent =
   | { type: 'message'; message: SlackMessage }
-  | { type: 'message_deleted'; channel: string; previous: { text: string; ts: string } | undefined }
+  | { type: 'message_deleted'; channel: string; ts: string }
   | { type: 'link_shared'; channel: string; ts: string; urls: string[] };
 
 function decodeEvent(
@@ -14,9 +14,14 @@ function decodeEvent(
   botId: string | undefined,
 ): SlackEvent | undefined {
   const { channel, user, text, ts, type, subtype, previous_message: previous } = event;
+  if (typeof channel !== 'string' || !channel) return;
+  if (type === 'message' && subtype === 'message_deleted') {
+    // The envelope's ts belongs to the deletion, not the original post.
+    const deleted = event['deleted_ts'] ?? (isRecord(previous) ? previous['ts'] : undefined);
+    if (typeof deleted !== 'string' || !deleted) return;
+    return { type: 'message_deleted', channel, ts: deleted };
+  }
   if (
-    typeof channel !== 'string' ||
-    !channel ||
     event['bot_id'] ||
     event['bot_profile'] ||
     subtype === 'bot_message' ||
@@ -24,16 +29,6 @@ function decodeEvent(
   )
     return;
 
-  if (type === 'message' && subtype === 'message_deleted') {
-    const original =
-      isRecord(previous) &&
-      typeof previous['text'] === 'string' &&
-      typeof previous['ts'] === 'string' &&
-      previous['ts']
-        ? { text: previous['text'], ts: previous['ts'] }
-        : undefined;
-    return { type: 'message_deleted', channel, previous: original };
-  }
   if (type === 'link_shared') {
     const links = event['links'];
     const messageTs = event['message_ts'];
@@ -80,11 +75,7 @@ export async function dispatch(
   // Deletions only touch KV and must work even when Slack writes are unavailable.
   if (event.type === 'message_deleted') {
     if (!features.linkTracking) return;
-    if (!event.previous) {
-      logger.debug('Skipping deletion without original message');
-      return;
-    }
-    await processMessageDeletion({ channel: event.channel, ...event.previous }, storage, logger);
+    await processMessageDeletion(event, storage, logger);
     return;
   }
   if (!token) {

@@ -42,7 +42,8 @@ function suppressContext(normalizedUrl: string) {
   );
 }
 
-// Interface for link processing result
+// Bound Slack reads even when a popular link has many stale shares.
+const MAX_SOURCE_LOOKUPS = 3;
 export interface LinkProcessingResult {
   linksFound: string[];
   response?: string | undefined;
@@ -50,6 +51,7 @@ export interface LinkProcessingResult {
 
 interface LinkProcessingOptions {
   suppressContextResponse?: boolean;
+  readSource: (share: LinkData) => Promise<string | null>;
 }
 
 const activeMessageProcessing = new Map<string, Promise<LinkProcessingResult>>();
@@ -61,7 +63,7 @@ export async function processMessageLinks(
   message: SlackMessage,
   storage: KVStore,
   logger: Logger,
-  options: LinkProcessingOptions = {},
+  options: LinkProcessingOptions,
 ): Promise<LinkProcessingResult> {
   const processingKey = `${message.channel}\0${message.ts}`;
   const activeProcessing = activeMessageProcessing.get(processingKey);
@@ -93,25 +95,24 @@ async function processMessageLinksOnce(
 
   // Slack can display the same URL several ways. Only write each KV key once.
   const uniqueLinks = distinctLinks(linksFound);
+  const verify = sourceVerifier(options.readSource, storage, logger);
   const responses = await Promise.all(
     [...uniqueLinks].map(async ([normalizedUrl, url], linkIndex) => {
       const meta = { linkIndex };
       const needsContext = !options.suppressContextResponse && !suppressContext(normalizedUrl);
 
-      // History is optional. Without the message's own state we can't safely write or reply.
-      const [processed, history] = await Promise.allSettled([
-        hasProcessedLinkShare(url, message.channel, message.ts, storage),
-        needsContext ? getLinkData(url, storage) : null,
-      ]);
-      if (processed.status === 'rejected') {
+      let processed;
+      try {
+        processed = await hasProcessedLinkShare(url, message.channel, message.ts, storage);
+      } catch (error) {
         logger.error(
           'Failed to check link share',
-          processed.reason instanceof Error ? processed.reason : undefined,
+          error instanceof Error ? error : undefined,
           meta,
         );
         return;
       }
-      if (processed.value) {
+      if (processed) {
         logger.debug('Skipping previously recorded share or deletion', meta);
         return;
       }
@@ -133,14 +134,6 @@ async function processMessageLinksOnce(
       } catch (error) {
         logger.error('Failed to store link', error instanceof Error ? error : undefined, meta);
       }
-      if (history.status === 'rejected') {
-        logger.error(
-          'Failed to read link history',
-          history.reason instanceof Error ? history.reason : undefined,
-          meta,
-        );
-        return;
-      }
       if (!needsContext) {
         logger.debug(
           options.suppressContextResponse
@@ -150,16 +143,25 @@ async function processMessageLinksOnce(
         );
         return;
       }
-      if (!history.value) {
-        logger.debug('No previous link share', meta);
+      try {
+        const previous = await getLinkData(url, storage, {
+          current: message,
+          accept: (share) => verify(share, normalizedUrl),
+        });
+        if (!previous) {
+          logger.debug('No previous link share', meta);
+          return;
+        }
+        logger.debug('Prepared link context', { linkIndex, threaded: Boolean(previous.thread_ts) });
+        return formatLinkContext(message, previous);
+      } catch (error) {
+        logger.error(
+          'Failed to verify link history',
+          error instanceof Error ? error : undefined,
+          meta,
+        );
         return;
       }
-      const context = formatLinkContext(message, history.value);
-      logger.debug(context ? 'Prepared link context' : 'Skipped context for same message', {
-        linkIndex,
-        threaded: Boolean(history.value.thread_ts),
-      });
-      return context;
     }),
   );
 
@@ -171,10 +173,35 @@ async function processMessageLinksOnce(
   return { linksFound, response: [...context].join('\n') || undefined };
 }
 
-function formatLinkContext(message: SlackMessage, previous: LinkData): string | undefined {
+function sourceVerifier(
+  readSource: LinkProcessingOptions['readSource'],
+  storage: KVStore,
+  logger: Logger,
+) {
+  // A single Slack post can account for several different URLs.
+  const sources = new Map<string, Promise<Set<string>>>();
+  return async function verify(share: LinkData, url: string) {
+    const { channelId: channel, messageId: ts } = share;
+    const key = channel + '\0' + ts;
+    let source = sources.get(key);
+    if (!source) {
+      if (sources.size >= MAX_SOURCE_LOOKUPS) throw new Error('Link source lookup limit reached');
+      source = readSource(share).then(async (text) => {
+        if (text === null) {
+          await processMessageDeletion({ channel, ts }, storage, logger);
+          return new Set<string>();
+        }
+        return new Set(extractLinks(text).map(normalizeUrl));
+      });
+      sources.set(key, source);
+    }
+    return (await source).has(url);
+  };
+}
+
+function formatLinkContext(message: SlackMessage, previous: LinkData): string {
   const { channelId, messageId, thread_ts, userId } = previous;
   const sameChannel = channelId === message.channel;
-  if (sameChannel && messageId === message.ts) return;
   if (sameChannel && thread_ts && thread_ts === message.thread_ts) {
     return `:camille-hi-there: That link was previously shared in this thread by <@${userId}>`;
   }
@@ -190,25 +217,14 @@ function formatLinkContext(message: SlackMessage, previous: LinkData): string | 
 }
 
 export async function processMessageDeletion(
-  message: Pick<SlackMessage, 'channel' | 'text' | 'ts'>,
+  message: Pick<SlackMessage, 'channel' | 'ts'>,
   storage: KVStore,
   logger: Logger,
 ): Promise<void> {
-  const urls = distinctLinks(extractLinks(message.text));
-  logger.debug('Processing deleted message links', { linkCount: urls.size });
-  let deletedCount = 0;
-  await Promise.all(
-    [...urls.values()].map(async (url, linkIndex) => {
-      try {
-        await recordLinkDeletion(url, message.channel, message.ts, storage);
-        deletedCount++;
-        logger.debug('Recorded link deletion', { linkIndex });
-      } catch (error) {
-        logger.error('Failed to record link deletion', error instanceof Error ? error : undefined, {
-          linkIndex,
-        });
-      }
-    }),
-  );
-  logger.debug('Link deletion complete', { linkCount: urls.size, deletedCount });
+  try {
+    await recordLinkDeletion(message.channel, message.ts, storage);
+    logger.debug('Link deletion complete', { deletedCount: 1 });
+  } catch (error) {
+    logger.error('Failed to record link deletion', error instanceof Error ? error : undefined);
+  }
 }
