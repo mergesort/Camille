@@ -78,6 +78,24 @@ describe('Karma Module', () => {
   });
 
   describe('Special Cases', () => {
+    test('awards a teammate mentioned before a self-award and flags the self-award', async () => {
+      const result = await processKarmaMessage(
+        `<@${TARGET_USER_ID}> ++ and <@${SENDER_USER_ID}> ++`,
+        SENDER_USER_ID,
+        mockStorage,
+        mockLogger,
+      );
+      expect(result.selfKarmaAttempt).toBe(true);
+      expect(mockStorage.set).toHaveBeenCalledWith(
+        `karma:${TARGET_USER_ID}`,
+        expect.objectContaining({ points: 6 }),
+      );
+      expect(mockStorage.set).not.toHaveBeenCalledWith(
+        `karma:${SENDER_USER_ID}`,
+        expect.anything(),
+      );
+    });
+
     test('should detect self-karma attempts', async () => {
       const message = `<@${SENDER_USER_ID}> ++`;
 
