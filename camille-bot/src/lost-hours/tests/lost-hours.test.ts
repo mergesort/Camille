@@ -37,7 +37,7 @@ describe('Lost Hours Processing', () => {
 
   beforeEach(() => {
     // Reset mocks
-    vi.clearAllMocks();
+    vi.resetAllMocks();
 
     // Setup mock logger
     mockLogger = {
@@ -57,6 +57,73 @@ describe('Lost Hours Processing', () => {
       slackCommunityId: 'T12345',
       slackSigningSecret: 'test-secret',
     };
+  });
+
+  test('the next command can read every saved decimal total', async () => {
+    let topic = 'Log. Cumulatively, 0 hours lost since 2017.';
+    mockedGetSlackChannelInfo.mockImplementation(async () => ({ topic }));
+    mockedUpdateSlackChannelTopic.mockImplementation(async (update) => {
+      topic = update.topic;
+    });
+    mockedUpdateSlackChannelDescription.mockResolvedValue(undefined);
+    for (const [input, expected] of [
+      ['+= 0.1', '0.1 hours'],
+      ['+= 0.2', '0.3 hours'],
+      ['-= 0.3', '0 hours'],
+      ['+1', '1 hour'],
+      ['-0.9999999', '0.0000001 hours'],
+      ['-= 0.0000001', '0 hours'],
+      ['+= 1,000 debugging', '1,000 hours'],
+      ['-1', '999 hours'],
+    ]) {
+      const result = await processLostHoursMessage(
+        '<#C12345678> ' + input,
+        'U12345',
+        LOST_HOURS_CHANNEL_ID,
+        mockLogger,
+        mockConfig,
+      );
+      expect(result.status, input).toBe('success');
+      if (input === '+1') expect(result.response).toBe('Lost hours updated: 0 → 1 (+1 hour)');
+      expect(topic, input).toBe('Log. Cumulatively, ' + expected + ' lost since 2017.');
+      expect(mockedUpdateSlackChannelDescription).toHaveBeenLastCalledWith(
+        expect.objectContaining({ purpose: topic }),
+      );
+    }
+  });
+
+  test.each(['1.2.3', '1,2', '1,,000', '1e3', '1,001', '1000.00000000000001'])(
+    'rejects %s without reading or writing Slack',
+    async (value) => {
+      const result = await processLostHoursMessage(
+        '<#C12345678> += ' + value + ' debugging',
+        'U12345',
+        OTHER_CHANNEL_ID,
+        mockLogger,
+        mockConfig,
+      );
+      expect(result.status).toBe('error');
+      expect(mockedGetSlackChannelInfo).not.toHaveBeenCalled();
+      expect(mockedUpdateSlackChannelTopic).not.toHaveBeenCalled();
+      expect(mockedUpdateSlackChannelDescription).not.toHaveBeenCalled();
+      expect(mockedSendSlackMessage).not.toHaveBeenCalled();
+    },
+  );
+
+  test('rejects a subtraction larger than the saved decimal total without writing', async () => {
+    mockedGetSlackChannelInfo.mockResolvedValue({ topic: 'Cumulatively, 0.3 hours lost' });
+    const result = await processLostHoursMessage(
+      '<#C12345678> -= 0.30000000000000001',
+      'U12345',
+      OTHER_CHANNEL_ID,
+      mockLogger,
+      mockConfig,
+    );
+    expect(result.status).toBe('error');
+    expect(result.response).toContain('Current total is only 0.3 hours');
+    expect(mockedUpdateSlackChannelTopic).not.toHaveBeenCalled();
+    expect(mockedUpdateSlackChannelDescription).not.toHaveBeenCalled();
+    expect(mockedSendSlackMessage).not.toHaveBeenCalled();
   });
 
   test('keeps the surrounding topic intact when a subtraction leaves one hour', async () => {
@@ -453,6 +520,24 @@ describe('Lost Hours Processing', () => {
     const descriptionCall = mockedUpdateSlackChannelDescription.mock.calls[0]?.[0];
     expect(topicCall?.topic).toEqual(expect.any(String));
     expect(topicCall?.topic).toBe(descriptionCall?.purpose);
+  });
+
+  test('keeps a grouped amount out of the cross-post context', async () => {
+    mockedGetSlackChannelInfo.mockResolvedValue({ topic: 'Cumulatively, 0 hours lost' });
+    mockedUpdateSlackChannelTopic.mockResolvedValue(undefined);
+    mockedUpdateSlackChannelDescription.mockResolvedValue(undefined);
+    mockedSendSlackMessage.mockResolvedValue(undefined);
+    const result = await processLostHoursMessage(
+      '<#C12345678> += 1,000 debugging',
+      'U12345',
+      OTHER_CHANNEL_ID,
+      mockLogger,
+      mockConfig,
+    );
+    expect(result.newHours).toBe(1000);
+    expect(mockedSendSlackMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ text: '<@U12345> lost 1000 hours: debugging' }),
+    );
   });
 
   test('should cross-post context message to #lost-hours when posting from another channel', async () => {

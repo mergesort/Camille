@@ -1,3 +1,4 @@
+import { adjustHours } from './hours';
 import {
   parseTopicForHours,
   generateUpdatedTopic,
@@ -78,10 +79,8 @@ export async function processLostHoursMessage(
     }
 
     if (command.kind === 'invalid') {
-      const { operator, rawValue } = command;
       logger.warn('Invalid lost-hours value', {
-        value: rawValue,
-        operator,
+        operator: command.operator,
         userId,
       });
       return {
@@ -90,7 +89,9 @@ export async function processLostHoursMessage(
       };
     }
 
-    const { operator, rawValue, changeValue, context } = command;
+    const { operator, amount, context } = command;
+    const rawValue = Number(amount);
+    const changeValue = operator === '+' ? rawValue : -rawValue;
     logger.info('Detected lost-hours modification', {
       operator,
       rawValue,
@@ -116,20 +117,26 @@ export async function processLostHoursMessage(
       };
     }
 
-    const newHours = currentHours + changeValue;
+    const newHours = adjustHours(currentHours, operator, amount);
 
-    if (newHours < 0) {
+    if (newHours === undefined) {
       logger.warn('Lost hours cannot go negative', {
-        currentHours,
+        currentHours: Number(currentHours),
         changeValue,
         userId,
       });
       return {
         status: ProcessingStatus.ERROR,
-        response: `Cannot subtract ${rawValue} hours. Current total is only ${formatNumberWithCommas(currentHours)} hours.`,
+        response: `Cannot subtract ${amount} hours. Current total is only ${formatNumberWithCommas(currentHours)} hours.`,
       };
     }
 
+    const totals = {
+      oldHours: Number(currentHours),
+      newHours: Number(newHours),
+      increment: changeValue,
+    };
+    const response = formatSuccessResponse(currentHours, newHours, operator, amount);
     const newTopic = generateUpdatedTopic(currentTopic, newHours);
 
     try {
@@ -157,24 +164,22 @@ export async function processLostHoursMessage(
       logger.warn('Lost-hours purpose write could not be confirmed');
       return {
         status: ProcessingStatus.PARTIAL,
-        oldHours: currentHours,
-        newHours,
-        increment: changeValue,
+        ...totals,
         response:
-          formatSuccessResponse(currentHours, newHours, changeValue) +
+          response +
           ' I saved the topic but couldn’t confirm the channel description. Don’t repeat the command.',
       };
     }
 
     logger.info('Successfully updated lost hours', {
-      oldHours: currentHours,
+      oldHours: totals.oldHours,
       change: changeValue,
-      newHours,
+      newHours: totals.newHours,
       userId,
     });
 
     if (sourceChannel !== lostHoursChannelId) {
-      const crossPostMessage = formatCrossPostMessage(userId, changeValue, context);
+      const crossPostMessage = formatCrossPostMessage(userId, operator, amount, context);
 
       try {
         await sendSlackMessage({
@@ -195,14 +200,10 @@ export async function processLostHoursMessage(
       }
     }
 
-    const response = formatSuccessResponse(currentHours, newHours, changeValue);
-
     return {
       status: ProcessingStatus.SUCCESS,
       response,
-      oldHours: currentHours,
-      newHours,
-      increment: changeValue,
+      ...totals,
     };
   } catch (error) {
     if (error instanceof MissingScopeError) {

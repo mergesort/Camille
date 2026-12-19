@@ -67,6 +67,7 @@ function formatHelpMessage({ features, lostHoursChannelId }: Config): string {
 • \`#lost-hours +N\` - Add N hours to the lost hours counter
 • \`#lost-hours -N\` - Subtract N hours from the counter
 • \`#lost-hours += N\` or \`#lost-hours -= N\` - Alternative syntax
+• Use a positive number up to 1000, such as 0.5 or 1,000.
 • Works from any channel in the workspace`);
   sections.push(`*Help*
 • \`@camille help\` - Show this help message`);

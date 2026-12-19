@@ -136,12 +136,8 @@ export function createLeaderboardRegex(botId: string | undefined): RegExp {
  *          Capture group 2: the number value
  */
 export function createLostHoursIncrementRegex(channelId: string): RegExp {
-  // Match: <#CHANNELID|name> or <#CHANNELID> or <#CHANNELID|> followed by +N/-N or +=N/-=N
-  // Supports integers and decimals (e.g., +2, -1, += 0.5, -= 1.5)
-  // The = is optional to support both syntaxes
-  // Note: [^>]* allows zero or more chars after | (Slack sometimes sends empty name)
-  const pattern = `<#${channelId}(?:\\|[^>]*)?>\\s*([+-])=?\\s*(\\d+(?:\\.\\d+)?)`;
-  return new RegExp(pattern, 'gi');
+  // Capture the entire amount token so malformed numbers cannot become smaller writes.
+  return new RegExp(`<#${channelId}(?:\\|[^>]*)?>\\s*([+-])=?\\s*(\\d\\S*)`, 'i');
 }
 
 /**
