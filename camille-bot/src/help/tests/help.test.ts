@@ -94,7 +94,7 @@ describe('Help Module', () => {
     });
 
     test('should ignore help command directed at other users', async () => {
-      const message = '<@SOMEONE_ELSE|user> help';
+      const message = '<@U98765432|user> help';
 
       const result = await processHelpCommand(message, mockLogger, mockConfig);
 

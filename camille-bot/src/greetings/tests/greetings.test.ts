@@ -54,13 +54,16 @@ describe('Greetings Module', () => {
       expect(result.shouldAddReaction).toBe(true);
     });
 
-    test('should ignore messages without a bot mention', async () => {
-      const result = await processGreeting('hello everyone', 'USER1', mockLogger, mockConfig);
+    test.each(['hello everyone', 'hi <@U98765432>'])(
+      'ignores greetings without a bot mention in %s',
+      async (message) => {
+        const result = await processGreeting(message, 'USER1', mockLogger, mockConfig);
 
-      expect(result.isGreeting).toBe(false);
-      expect(result.response).toBeNull();
-      expect(result.shouldAddReaction).toBe(false);
-    });
+        expect(result.isGreeting).toBe(false);
+        expect(result.response).toBeNull();
+        expect(result.shouldAddReaction).toBe(false);
+      },
+    );
 
     test('should ignore messages to the bot without greetings', async () => {
       const result = await processGreeting(

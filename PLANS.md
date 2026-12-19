@@ -61,3 +61,5 @@ A clean export passed a frozen offline install and `pnpm check`. All 280 tests a
 The first CI run passed. The beta Miniflare bundled with Wrangler pinned ws 8.21.0. Updated Wrangler and Miniflare together to use the stable runtime and regenerated its declarations. The binding hash and compatibility date stayed the same. The local check passed, the release flags were present in CLI help and pnpm audit reported no known vulnerabilities.
 
 The karma tests now use a valid Slack ID for another user, check two users’ stored scores and count writes to the target’s score separately from leaderboard updates. In a disposable copy, ignoring the bot ID, returning zero for every score and applying repeated awards each failed the intended tests. All 278 unit cases passed after restoring the implementation.
+
+Help and greetings now exercise messages addressed to a different user with a valid Slack ID. In a disposable copy, allowing any user mention to trigger each feature failed its corresponding test. All 13 help and greeting cases passed after restoring the handlers.
