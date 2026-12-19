@@ -149,7 +149,7 @@ Shares and deletions have separate message-specific `link:<url-hash>:` keys. A s
 
 The karma leaderboard uses stored scores. An empty leaderboard and a storage failure produce different replies. Karma totals and lost-hours updates still use read-modify-write operations. Concurrent increments can overwrite one another and repeated events can count twice.
 
-For lost hours, the topic holds the total. If the topic changed but the purpose update failed, correct the purpose without repeating the command. If Slack didn’t confirm the topic update, check the topic before retrying.
+For lost hours, the topic holds the total. Write it as `1286.5` or `1,286.5`. Camille leaves the topic and purpose alone if the commas are misplaced. If the topic changed but the purpose update failed, correct the purpose without repeating the command. If Slack didn’t confirm the topic update, check the topic before retrying.
 
 ## Environment Variables
 The following environment variables are required:

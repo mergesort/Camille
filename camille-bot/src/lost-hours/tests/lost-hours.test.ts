@@ -280,13 +280,15 @@ describe('Lost Hours Processing', () => {
     expect(result.response).toBe(null);
   });
 
-  test('should handle topic parsing errors gracefully', async () => {
+  test.each([
+    'This is not the expected format',
+    'Cumulatively, 1,2 hours lost',
+    'Cumulatively, 1,,000 hours lost',
+  ])('leaves an unreadable topic untouched (%s)', async (topic) => {
     const message = '<#C12345678|lost-hours> += 5';
     const userId = 'U12345';
 
-    mockedGetSlackChannelInfo.mockResolvedValue({
-      topic: 'This is not the expected format',
-    });
+    mockedGetSlackChannelInfo.mockResolvedValue({ topic });
 
     const result = await processLostHoursMessage(
       message,
@@ -298,6 +300,8 @@ describe('Lost Hours Processing', () => {
 
     expect(result.status).toBe('error');
     expect(result.response).toContain('could not parse');
+    expect(mockedUpdateSlackChannelTopic).not.toHaveBeenCalled();
+    expect(mockedUpdateSlackChannelDescription).not.toHaveBeenCalled();
   });
 
   test('should not process messages without lost-hours pattern', async () => {

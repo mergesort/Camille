@@ -337,6 +337,21 @@ describe('signed feature dispatch', () => {
     },
   );
 
+  test('reacts to a self-award even if Slack rejects the teammate’s karma reply', async () => {
+    fetchMock.mockResolvedValueOnce(Response.json({ ok: false, error: 'ratelimited' }));
+    await dispatchMessage({ text: `<@U34567890> ++ and <@${message.user}> ++` });
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      'https://slack.com/api/chat.postMessage',
+      'https://slack.com/api/reactions.add',
+    ]);
+    expect(JSON.parse(fetchMock.mock.calls[0]?.[1].body).text).toContain('<@U34567890>');
+    expect(JSON.parse(fetchMock.mock.calls[1]?.[1].body)).toEqual({
+      name: 'blob-lol',
+      timestamp: message.ts,
+      channel: message.channel,
+    });
+  });
+
   test('preserves karma reply placement', async () => {
     const text = '<@U34567890> ++';
     await dispatchMessage({ text });

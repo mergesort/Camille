@@ -1,6 +1,6 @@
 import type { Logger } from '../shared/logging/logger';
 
-const HOURS = /Cumulatively,\s*([\d,]+(?:\.\d+)?)\s*hours?\s*lost/i;
+const HOURS = /Cumulatively,\s*((?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?)\s*hours?\s*lost/i;
 
 export function parseTopicForHours(topic: string, logger: Logger): number | null {
   const value = HOURS.exec(topic)?.[1];
