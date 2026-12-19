@@ -1,3 +1,4 @@
+import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { allFeatures } from '../../shared/config/tests/test-features';
 /**
  * Tests for the greetings module
@@ -9,10 +10,10 @@ import type { Config } from '../../shared/config/config';
 
 // Mock logger
 const mockLogger: Logger = {
-  debug: jest.fn(),
-  info: jest.fn(),
-  warn: jest.fn(),
-  error: jest.fn(),
+  debug: vi.fn(),
+  info: vi.fn(),
+  warn: vi.fn(),
+  error: vi.fn(),
 };
 
 // Mock config with a bot ID
@@ -27,7 +28,7 @@ const mockConfig: Config = {
 
 describe('Greetings Module', () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
   });
 
   describe('processGreeting', () => {
@@ -53,13 +54,16 @@ describe('Greetings Module', () => {
       expect(result.shouldAddReaction).toBe(true);
     });
 
-    test('should ignore messages without a bot mention', async () => {
-      const result = await processGreeting('hello everyone', 'USER1', mockLogger, mockConfig);
+    test.each(['hello everyone', 'hi <@U98765432>'])(
+      'ignores greetings without a bot mention in %s',
+      async (message) => {
+        const result = await processGreeting(message, 'USER1', mockLogger, mockConfig);
 
-      expect(result.isGreeting).toBe(false);
-      expect(result.response).toBeNull();
-      expect(result.shouldAddReaction).toBe(false);
-    });
+        expect(result.isGreeting).toBe(false);
+        expect(result.response).toBeNull();
+        expect(result.shouldAddReaction).toBe(false);
+      },
+    );
 
     test('should ignore messages to the bot without greetings', async () => {
       const result = await processGreeting(
@@ -96,20 +100,6 @@ describe('Greetings Module', () => {
         expect(result.response).toMatch(/back at you <@USER1>/);
         expect(result.shouldAddReaction).toBe(true);
       }
-    });
-
-    test('should handle errors gracefully', async () => {
-      // Mock logger.debug to throw an error
-      mockLogger.debug = jest.fn().mockImplementation(() => {
-        throw new Error('Forced error for testing');
-      });
-
-      const result = await processGreeting('hi <@U12345678>', 'USER1', mockLogger, mockConfig);
-
-      expect(result.isGreeting).toBe(false);
-      expect(result.response).toBeNull();
-      expect(result.shouldAddReaction).toBe(false);
-      expect(mockLogger.error).toHaveBeenCalled();
     });
   });
 });

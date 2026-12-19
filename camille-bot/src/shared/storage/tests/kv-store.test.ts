@@ -1,24 +1,18 @@
+import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { CloudflareKVStore } from '../kv-store';
 
 describe('CloudflareKVStore', () => {
-  let mockKV: KVNamespace;
+  const mockKV = { get: vi.fn(), list: vi.fn(), put: vi.fn(), delete: vi.fn() };
   let kvStore: CloudflareKVStore;
 
   beforeEach(() => {
-    // Mock KV Namespace
-    mockKV = {
-      get: jest.fn(),
-      list: jest.fn(),
-      put: jest.fn(),
-      delete: jest.fn(),
-    } as unknown as KVNamespace;
-
-    kvStore = new CloudflareKVStore(mockKV);
+    vi.resetAllMocks();
+    kvStore = new CloudflareKVStore(mockKV as unknown as KVNamespace);
   });
 
   test('get should retrieve and parse JSON', async () => {
     const mockData = { test: 'value' };
-    (mockKV.get as jest.Mock).mockResolvedValue(mockData);
+    mockKV.get.mockResolvedValue(mockData);
 
     const result = await kvStore.get<{ test: string }>('testKey');
 
@@ -36,7 +30,7 @@ describe('CloudflareKVStore', () => {
   });
 
   test('list should return matching key names', async () => {
-    (mockKV.list as jest.Mock).mockResolvedValue({
+    mockKV.list.mockResolvedValue({
       keys: [{ name: 'prefix:first' }, { name: 'prefix:second' }],
       list_complete: true,
       cacheStatus: null,
@@ -52,7 +46,7 @@ describe('CloudflareKVStore', () => {
   });
 
   test('list should preserve the cursor for another page', async () => {
-    (mockKV.list as jest.Mock).mockResolvedValue({
+    mockKV.list.mockResolvedValue({
       keys: [{ name: 'prefix:first' }],
       list_complete: false,
       cursor: 'next-page',

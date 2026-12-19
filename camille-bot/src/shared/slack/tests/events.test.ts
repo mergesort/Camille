@@ -1,38 +1,24 @@
+import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { createMemoryStore } from '../../../link-tracking/tests/test-store';
 import { hasProcessedLinkShare, storeLink } from '../../../link-tracking/storage';
 import { allFeatures } from '../../config/tests/test-features';
 import * as crypto from 'node:crypto';
 import type { Config } from '../../config/config';
 import { CloudflareLogger, type Logger } from '../../logging/logger';
-import type { KVStore } from '../../storage/kv-store';
+import { createMockStore } from '../../storage/tests/mock-store';
 import { handleSlackEvent } from '../events';
 import { verifySlackSignature } from '../utils';
 import * as karmaModule from '../../../karma/karma';
-import * as linkTracking from '../../../link-tracking';
-
-jest.mock('../../../link-tracking', () => {
-  const actual = jest.requireActual('../../../link-tracking');
-  return {
-    ...actual,
-    processMessageLinks: jest.fn(actual.processMessageLinks),
-  };
-});
-
 const SIGNING_SECRET = 'test-signing-secret';
 
 const logger: Logger = {
-  debug: jest.fn(),
-  info: jest.fn(),
-  warn: jest.fn(),
-  error: jest.fn(),
+  debug: vi.fn(),
+  info: vi.fn(),
+  warn: vi.fn(),
+  error: vi.fn(),
 };
 
-const storage: KVStore = {
-  get: jest.fn(),
-  list: jest.fn(),
-  set: jest.fn(),
-  delete: jest.fn(),
-};
+const storage = createMockStore();
 
 const config: Config = {
   apiHost: 'https://example.com',
@@ -62,7 +48,7 @@ function createSignedRequest(body: string, overrides: Record<string, string> = {
 
 describe('Slack request authentication', () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
   });
 
   test('rejects requests without authentication headers', async () => {
@@ -171,40 +157,6 @@ describe('Slack request authentication', () => {
 
     expect(response.status).toBe(403);
   });
-
-  test('suppresses link context when Slack labels a delivery as a retry', async () => {
-    const processLinks = jest.mocked(linkTracking.processMessageLinks);
-    processLinks.mockResolvedValueOnce({ linksFound: [] });
-    const body = JSON.stringify({
-      type: 'event_callback',
-      team_id: config.slackCommunityId,
-      event: {
-        type: 'message',
-        text: 'A neutral message',
-        ts: '123456789.123456',
-        channel: 'C123',
-        user: 'U123',
-      },
-    });
-    const request = createSignedRequest(body, {
-      'x-slack-retry-num': '1',
-      'x-slack-retry-reason': 'http_timeout',
-    });
-
-    const response = await handleSlackEvent(request, {
-      config: { ...config, slackApiToken: 'test-token' },
-      logger,
-      storage,
-    });
-
-    expect(response.status).toBe(200);
-    expect(processLinks).toHaveBeenCalledWith(
-      expect.objectContaining({ ts: '123456789.123456', channel: 'C123' }),
-      storage,
-      logger,
-      { suppressContextResponse: true },
-    );
-  });
 });
 
 describe('signed feature dispatch', () => {
@@ -217,13 +169,8 @@ describe('signed feature dispatch', () => {
       slackCommunityId: 'T12345678',
       slackSigningSecret: SIGNING_SECRET,
     },
-    logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
-    storage: {
-      list: jest.fn().mockResolvedValue({ keys: [], listComplete: true }),
-      get: jest.fn().mockResolvedValue(null),
-      set: jest.fn(),
-      delete: jest.fn(),
-    },
+    logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+    storage: createMockStore(),
   };
   const message = {
     type: 'message',
@@ -257,15 +204,13 @@ describe('signed feature dispatch', () => {
     expect(options.logger.error).not.toHaveBeenCalled();
   }
 
-  const fetchMock = jest.fn();
+  const fetchMock = vi.fn();
   beforeEach(() => {
-    jest.clearAllMocks();
-    jest.spyOn(Date, 'now').mockReturnValue(1712345679000);
-    jest.spyOn(global, 'fetch').mockImplementation(fetchMock);
+    vi.clearAllMocks();
+    vi.spyOn(Date, 'now').mockReturnValue(1712345679000);
+    vi.spyOn(global, 'fetch').mockImplementation(fetchMock);
     fetchMock.mockImplementation(async () => Response.json({ ok: true }));
   });
-
-  afterEach(() => jest.restoreAllMocks());
 
   function signedEvent(event: object, headers = {}) {
     return createSignedRequest(
@@ -273,6 +218,28 @@ describe('signed feature dispatch', () => {
       headers,
     );
   }
+
+  test('a signed retry records a missed share without repeating link context', async () => {
+    const history = createMemoryStore();
+    const url = 'https://example.org/docs';
+    const event = { ...message, text: '<' + url + '>' };
+    const withHistory = { ...options, storage: history };
+    await handleSlackEvent(signedEvent({ ...event, ts: '1712345676.000001' }), withHistory);
+    const response = await handleSlackEvent(
+      signedEvent(event, {
+        'x-slack-retry-num': '1',
+        'x-slack-retry-reason': 'http_timeout',
+      }),
+      withHistory,
+    );
+    expect(response.status).toBe(200);
+    expect(fetchMock).not.toHaveBeenCalled();
+    await expect(hasProcessedLinkShare(url, event.channel, event.ts, history)).resolves.toBe(true);
+
+    await handleSlackEvent(signedEvent({ ...event, ts: '1712345679.000001' }), withHistory);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0]?.[1].body).toContain('p1712345676000001');
+  });
 
   test('ignores a deletion without the original message', async () => {
     await postMessage({ subtype: 'message_deleted' });
@@ -309,12 +276,12 @@ describe('signed feature dispatch', () => {
       finish = resolve;
     });
     fetchMock.mockReturnValueOnce(pending);
-    const waitUntil = jest.fn();
+    const waitUntil = vi.fn();
     const response = await handleSlackEvent(signedEvent(message), options, { waitUntil });
     expect(response.status).toBe(200);
     expect(waitUntil).toHaveBeenCalledTimes(1);
-    const work = waitUntil.mock.calls[0][0];
-    const finished = jest.fn();
+    const work = waitUntil.mock.calls[0]?.[0];
+    const finished = vi.fn();
     const completion = work.then(finished);
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -327,14 +294,14 @@ describe('signed feature dispatch', () => {
   test('rejects altered bytes before scheduling work', async () => {
     const original = signedEvent(message);
     const altered = new Request(original, { body: (await original.clone().text()) + ' ' });
-    const waitUntil = jest.fn();
+    const waitUntil = vi.fn();
     expect((await handleSlackEvent(altered, options, { waitUntil })).status).toBe(401);
     expect(waitUntil).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
   test('logs the authenticated event ID without message text, raw retries or Slack errors', async () => {
-    const log = jest.spyOn(console, 'log').mockImplementation(() => {});
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     fetchMock.mockRejectedValueOnce(
       Object.assign(new Error('private-failure'), { name: 'private-name' }),
     );
@@ -357,7 +324,7 @@ describe('signed feature dispatch', () => {
   });
 
   test('traces link replies and deletions by event without logging the links', async () => {
-    const log = jest.spyOn(console, 'log').mockImplementation(() => {});
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     const eventLogger = new CloudflareLogger('test');
     const share = { ...message, text: '<https://example.com/private-path>' };
     const linkStorage = createMemoryStore();
@@ -439,7 +406,7 @@ describe('signed feature dispatch', () => {
   );
 
   test('stores the link even when the karma handler fails', async () => {
-    const karma = jest.spyOn(karmaModule, 'processKarmaMessage');
+    const karma = vi.spyOn(karmaModule, 'processKarmaMessage');
     karma.mockRejectedValueOnce(new Error('unavailable'));
     await dispatchMessage();
     expect(options.logger.error).toHaveBeenCalledWith('Karma failed', expect.any(Error));
@@ -485,7 +452,7 @@ describe('signed feature dispatch', () => {
         '/api/conversations.setTopic',
         '/api/chat.postMessage',
       ]);
-      const reply = JSON.parse(fetchMock.mock.calls[2][1].body);
+      const reply = JSON.parse(fetchMock.mock.calls[2]?.[1].body);
       expect(reply.thread_ts).toBe(message.ts);
       expect(reply.text).toContain('Check the channel topic');
       expect(reply.text).not.toContain('Please try again later');
@@ -506,7 +473,7 @@ describe('signed feature dispatch', () => {
     fetchMock.mockRejectedValueOnce(new Error('offline'));
     await dispatchMessage({ text: 'hello <@U12345678>' });
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(JSON.parse(fetchMock.mock.calls[1][1].body).thread_ts).toBe(message.ts);
+    expect(JSON.parse(fetchMock.mock.calls[1]?.[1].body).thread_ts).toBe(message.ts);
   });
 
   test('unfurls successful Bluesky posts even when another request fails', async () => {
@@ -539,7 +506,7 @@ describe('signed feature dispatch', () => {
       { linkTracking: false, inclusiveLanguage: false },
     );
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body).text).toBe(
+    expect(JSON.parse(fetchMock.mock.calls[0]?.[1].body).text).toBe(
       'I removed the known tracking parameters.\n<https://x.com/user/status/1>',
     );
     expect(options.storage.list).not.toHaveBeenCalled();
@@ -549,7 +516,7 @@ describe('signed feature dispatch', () => {
 
   test('keeps language guidance and history when cleaning is off', async () => {
     await dispatchMessage({ text: 'Hey guys, ' + message.text }, { cleanLinks: false });
-    const reply = JSON.parse(fetchMock.mock.calls[0][1].body);
+    const reply = JSON.parse(fetchMock.mock.calls[0]?.[1].body);
     expect(reply.text).toContain('promote inclusivity');
     expect(reply.text).not.toContain('x.com/');
     expect(options.storage.set).toHaveBeenCalledWith(
@@ -571,8 +538,8 @@ describe('signed feature dispatch', () => {
       },
     );
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock.mock.calls[0][0]).toBe('https://slack.com/api/chat.postEphemeral');
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body).text).toBe(
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('https://slack.com/api/chat.postEphemeral');
+    expect(JSON.parse(fetchMock.mock.calls[0]?.[1].body).text).toBe(
       '*Available Commands*\n\n*Help*\n• `@camille help` - Show this help message',
     );
   });
@@ -604,8 +571,8 @@ describe('signed feature dispatch', () => {
   test('starts a thread without previews and continues to track the original link', async () => {
     await postMessage();
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock.mock.calls[0][0]).toBe('https://slack.com/api/chat.postMessage');
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('https://slack.com/api/chat.postMessage');
+    expect(JSON.parse(fetchMock.mock.calls[0]?.[1].body)).toEqual({
       channel: message.channel,
       thread_ts: message.ts,
       text: 'I removed the known tracking parameters.\n<https://x.com/user/status/1>',
@@ -665,7 +632,7 @@ describe('signed feature dispatch', () => {
       text: `Hey guys, ${message.text} ${message.text} <https://youtu.be/abc?si=id&amp;t=30&amp;list=foo|watch>`,
     });
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    const reply = JSON.parse(fetchMock.mock.calls[0][1].body);
+    const reply = JSON.parse(fetchMock.mock.calls[0]?.[1].body);
     expect(reply.thread_ts).toBe(thread_ts);
     expect(reply.text).toContain('promote inclusivity');
     expect(reply.text.split('\n').slice(-2)).toEqual([

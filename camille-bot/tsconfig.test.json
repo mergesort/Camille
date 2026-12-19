@@ -1,5 +1,5 @@
 {
   "extends": "./tsconfig.json",
-  "compilerOptions": { "types": ["./worker-configuration", "jest", "node"] },
+  "include": ["src/**/*.ts", "vitest.config.mts"],
   "exclude": []
 }

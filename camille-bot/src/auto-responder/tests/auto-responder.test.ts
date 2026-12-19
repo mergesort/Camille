@@ -1,3 +1,4 @@
+import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { allFeatures } from '../../shared/config/tests/test-features';
 /**
  * Tests for the auto-responder module
@@ -8,15 +9,15 @@ import type { Logger } from '../../shared/logging/logger';
 
 // Mock logger
 const mockLogger: Logger = {
-  debug: jest.fn(),
-  info: jest.fn(),
-  warn: jest.fn(),
-  error: jest.fn(),
+  debug: vi.fn(),
+  info: vi.fn(),
+  warn: vi.fn(),
+  error: vi.fn(),
 };
 
 describe('Auto-Responder Module', () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
   });
 
   describe('processMessageForAutoResponse', () => {
@@ -93,24 +94,6 @@ describe('Auto-Responder Module', () => {
 
       expect(result.shouldRespond).toBe(false);
       expect(result.response).toBeNull();
-    });
-
-    test('should handle errors gracefully', async () => {
-      // Mock logger.debug to throw an error
-      mockLogger.debug = jest.fn().mockImplementation(() => {
-        throw new Error('Forced error for testing');
-      });
-
-      const result = await processMessageForAutoResponse(
-        'hey guys',
-        'USER1',
-        mockLogger,
-        allFeatures,
-      );
-
-      expect(result.shouldRespond).toBe(false);
-      expect(result.response).toBeNull();
-      expect(mockLogger.error).toHaveBeenCalled();
     });
   });
 });

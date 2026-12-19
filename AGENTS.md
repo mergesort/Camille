@@ -54,6 +54,6 @@ Keep feature switches in `vars.FEATURES`. Each switch controls both the work the
 
 - Install with `pnpm install --frozen-lockfile`. Use the versions in `.nvmrc` and `package.json`.
 - Repair links with `pnpm agents` and verify with `pnpm agents:check`.
-- Use `pnpm dev` for local development and `pnpm test` for Jest.
+- Use `pnpm dev` for local development and `pnpm test` for Vitest.
 - Regenerate tracked bindings with `pnpm types:generate` after updating Wrangler, bindings or the secret-name template.
 - Run `pnpm check` before review. Follow the shared `camille-check` skill. Run Code Review, Test Audit and Deslop for substantial changes. If a global skill is unavailable, perform its checks manually and report the gap.

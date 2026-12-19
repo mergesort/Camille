@@ -57,12 +57,14 @@ If you manage Node without nvm, select the version in `.nvmrc` first. If Corepac
 
 Keep tests in a `tests/` folder beside the code they exercise. For instance, `src/link-tracking/tests/links.test.ts` runs as a suite and `src/link-tracking/tests/test-store.ts` supplies its in-memory store. Only `*.test.ts` files inside these folders run as suites. Worker code can’t import test helpers.
 
-Run `pnpm check` before opening a PR. It checks project links, formatting, lint rules, generated types, Worker and test TypeScript, Jest, simulated releases and the Worker bundle. GitHub Actions runs this gate and validates workflow syntax. Include the behavior you verified in your PR.
+Run `pnpm test worker.test` to send signed requests to a local copy of the Worker. Miniflare runs the Wrangler bundle with temporary KV storage and intercepts outbound requests. You don’t need Slack or Cloudflare credentials. If a fast-check test fails, keep the seed and path from its output so you can replay the same inputs.
+
+Run `pnpm check` before opening a PR. It checks project links, formatting, lint rules, generated types, Worker and test TypeScript, Vitest, simulated releases and the Worker bundle. GitHub Actions runs this gate and validates workflow syntax. Include the behavior you verified in your PR.
 
 | Task | Command |
 | --- | --- |
-| Run Jest or watch tests | `pnpm test` or `pnpm test:watch` |
-| Run one feature suite | `pnpm test --testPathPatterns=karma` |
+| Run Vitest or watch tests | `pnpm test` or `pnpm test:watch` |
+| Run one feature suite | `pnpm test karma` |
 | Check types | `pnpm typecheck` |
 | Lint or fix | `pnpm lint` or `pnpm lint:fix` |
 | Format or verify | `pnpm format` or `pnpm format:check` |

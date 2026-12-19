@@ -1,3 +1,4 @@
+import { beforeEach, describe, expect, test, vi } from 'vitest';
 /**
  * Slack Messaging Tests
  *
@@ -15,8 +16,10 @@ import {
 } from '../messaging';
 
 // Mock global fetch
-const mockFetch = jest.fn() as jest.MockedFunction<typeof fetch>;
-global.fetch = mockFetch;
+const mockFetch = vi.fn<typeof fetch>();
+beforeEach(() => {
+  vi.stubGlobal('fetch', mockFetch);
+});
 
 describe('Slack write responses', () => {
   beforeEach(() => {
