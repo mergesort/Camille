@@ -108,7 +108,7 @@ describe('Link Tracking', () => {
       await processMessageLinks({ ...original, text: tracked + ' ' + clean }, storage, mockLogger);
       await processMessageLinks({ ...original, text: tracked }, storage, mockLogger);
       expect(storage.entries).toHaveLength(1);
-      await processMessageDeletion({ ...original, text: clean }, storage, mockLogger);
+      await processMessageDeletion({ ...original, text: tracked }, storage, mockLogger);
       await processMessageLinks({ ...original, text: tracked }, storage, mockLogger);
       expect(storage.entries).toHaveLength(2);
       const result = await processMessageLinks({ ...reshare, text: tracked }, storage, mockLogger);
@@ -117,6 +117,7 @@ describe('Link Tracking', () => {
 
     test.each([
       ['youtu.be/abc?t=45', 'youtu.be/abc?t=46'],
+      ['example.com:8443/docs', 'example.com/docs'],
       ['example.com/search?s=foo', 'example.com/search?s=bar'],
       ['instagram.com/p/post?igsh=abc&img_index=1', 'instagram.com/p/post?igsh=abc&img_index=2'],
     ])('keeps distinct destinations separate for %s and %s', async (a, b) => {

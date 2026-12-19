@@ -153,6 +153,6 @@ export function normalizeUrl(url: string): string {
   removeTrackingParameters(parsedUrl, 'history');
 
   // Keep existing KV identities independent of scheme, www, fragments and a root slash.
-  const hostname = parsedUrl.hostname.replace(/^www\./, '');
-  return hostname + (parsedUrl.pathname === '/' ? '' : parsedUrl.pathname) + parsedUrl.search;
+  const host = parsedUrl.host.replace(/^www\./, '');
+  return host + (parsedUrl.pathname === '/' ? '' : parsedUrl.pathname) + parsedUrl.search;
 }

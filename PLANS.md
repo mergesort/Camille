@@ -21,7 +21,7 @@ PR #16 cleaned threaded replies. History used to keep YouTube’s `si` and drop 
 - [x] 6.2. Share query rules under `shared/links/`. Preserve the original target, X redirects, generic campaign filtering and Slack-only history selection.
 - [x] 6.3. Use the same identity for duplicate detection, context, retries and deletions. Skip unexpired shares that no longer match the destination. A separate regression caught an old timestamped share matching a video’s starting URL.
 - [x] 6.4. Exercise all four combinations of `cleanLinks` and `linkTracking`, failed notifications and allowlist exceptions.
-- [x] 6.5. Update operator guidance and review the code and tests. The local gate passed 293 tests across 13 files and a Worker dry run. Tests detected eight deliberate regressions in an isolated copy. The restored unit suite passed.
+- [x] 6.5. Update operator guidance and review the code and tests. After merging main at ed411d4, two new cases reproduced a collision between links on different ports. History now keeps nonstandard ports and treats explicit default ports like omitted ones. The local gate passed 354 tests across 15 files and a Worker dry run. Tests detected nine deliberate regressions in an isolated copy. All 351 unit tests passed after restoring the source.
 
 The last manual workflow runs visible during review used 9e8f31b, before the message-specific hashes landed. No migration or live KV access is required. For deployments already running the earlier hashes, changed keys start fresh and the old records expire within a week. Check hosted CI on the PR before merging.
 

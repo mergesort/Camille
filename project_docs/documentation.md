@@ -114,7 +114,7 @@ She keeps the original site, the path, and other parameters.
 For example, `https://youtu.be/abc?si=xyz&t=45` becomes `https://youtu.be/abc?t=45`.
 The video still starts at 45 seconds.
 
-Link history uses the same rules even when `cleanLinks` is off. Sharing either version of that link points to the same discussion. A link to the same video at `t=90` starts a separate history. Camille keeps the original Slack target in the share record and only tracks links Slack wraps in angle brackets.
+Link history uses the same rules even when `cleanLinks` is off. Sharing either version of that link points to the same discussion. A link to the same video at `t=90` starts a separate history. Links to different nonstandard ports also stay separate. Camille keeps the original Slack target in the share record and only tracks links Slack wraps in angle brackets.
 
 On other sites, history still ignores `utm_source`, `utm_medium`, `utm_campaign`, `utm_term`, `utm_content` and `utm_id`. It keeps short parameters like `s` and `t` because they can identify a search or a playback time. Camille leaves X redirect queries intact.
 

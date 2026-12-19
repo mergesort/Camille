@@ -29,6 +29,8 @@ describe('Link Tracking Storage', () => {
     test.each([
       ['<https://www.example.com/|Home>', 'example.com'],
       ['http://example.com', 'example.com'],
+      ['https://www.example.com:443/docs', 'example.com/docs'],
+      ['https://youtu.be:8443/abc?si=abc', 'youtu.be:8443/abc?si=abc'],
       ['www.example.com/docs?utm_source=x&q=a#part', 'example.com/docs?q=a'],
       [
         'https://mail.example.com/search?s=a&t=2&si=keep',
