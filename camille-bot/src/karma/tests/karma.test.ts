@@ -1,4 +1,4 @@
-import { allFeatures } from '../../shared/config/test-features';
+import { allFeatures } from '../../shared/config/tests/test-features';
 /**
  * Tests for karma functionality
  */

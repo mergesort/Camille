@@ -1,4 +1,4 @@
-import { createMemoryStore } from '../test-store';
+import { createMemoryStore } from './test-store';
 import { processMessageLinks, processMessageDeletion } from '../links';
 import type { KVStore } from '../../shared/storage/kv-store';
 import type { Logger } from '../../shared/logging/logger';

@@ -18,5 +18,5 @@
     "isolatedModules": true
   },
   "include": ["src/**/*.ts"],
-  "exclude": ["**/__tests__/**"]
+  "exclude": ["**/tests/**"]
 }

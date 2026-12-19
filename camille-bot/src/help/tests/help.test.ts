@@ -1,4 +1,4 @@
-import { allFeatures } from '../../shared/config/test-features';
+import { allFeatures } from '../../shared/config/tests/test-features';
 import { processHelpCommand } from '../help';
 import type { Logger } from '../../shared/logging/logger';
 import type { Config } from '../../shared/config/config';

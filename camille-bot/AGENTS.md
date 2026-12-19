@@ -23,7 +23,8 @@ These instructions extend the repository-root `AGENTS.md` for the deployable Wor
 ## Code and Tests
 
 - TypeScript strict mode is enabled. Use `unknown` plus narrowing instead of introducing new `any` values.
-- Keep tests colocated in `__tests__/` and mock Slack and KV boundaries. Add meaningful regression coverage for changed parsing, storage, routing, or Slack behavior.
+- Put suites, fixtures and helpers in the owning module’s `tests/` folder. Use `*.test.ts` only for runnable suites. Keep imports from `tests/` out of Worker code.
+- Mock Slack and KV boundaries. Add meaningful regression coverage for changed parsing, storage, routing, or Slack behavior.
 - Prefer realistic Slack-formatted fixtures, including mentions, `thread_ts`, retries, `link_shared` events, and Slack's angle-bracket link syntax where relevant.
 - Centralize shared regular expressions in `src/shared/regex/patterns.ts` and explain non-obvious patterns.
 - Use the shared logger and preserve error context without exposing sensitive payloads.

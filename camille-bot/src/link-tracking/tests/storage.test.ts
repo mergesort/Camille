@@ -5,7 +5,7 @@ import {
   recordLinkDeletion,
   storeLink,
 } from '../storage';
-import { createMemoryStore } from '../test-store';
+import { createMemoryStore } from './test-store';
 import { createHash } from 'node:crypto';
 
 describe('Link Tracking Storage', () => {

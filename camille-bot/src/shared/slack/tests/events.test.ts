@@ -1,6 +1,6 @@
-import { createMemoryStore } from '../../../link-tracking/test-store';
+import { createMemoryStore } from '../../../link-tracking/tests/test-store';
 import { hasProcessedLinkShare, storeLink } from '../../../link-tracking/storage';
-import { allFeatures } from '../../config/test-features';
+import { allFeatures } from '../../config/tests/test-features';
 import * as crypto from 'node:crypto';
 import type { Config } from '../../config/config';
 import { CloudflareLogger, type Logger } from '../../logging/logger';

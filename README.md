@@ -55,6 +55,8 @@ If you manage Node without nvm, select the version in `.nvmrc` first. If Corepac
 
 ## Contributing
 
+Keep tests in a `tests/` folder beside the code they exercise. For instance, `src/link-tracking/tests/links.test.ts` runs as a suite and `src/link-tracking/tests/test-store.ts` supplies its in-memory store. Only `*.test.ts` files inside these folders run as suites. Worker code can’t import test helpers.
+
 Run `pnpm check` before opening a PR. It checks project links, formatting, lint rules, generated types, Worker and test TypeScript, Jest, simulated releases and the Worker bundle. GitHub Actions runs this gate and validates workflow syntax. Include the behavior you verified in your PR.
 
 | Task | Command |

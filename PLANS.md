@@ -7,8 +7,8 @@ Work through one phase per pull request. Verify each milestone locally, record t
 - [x] 1. Project foundations. Start from main at 9e8f31b, share project instructions and the verification skill through dotagents, document contributor and operator workflows, and require explicit dispatch for production.
 - [x] 2. Development infrastructure. Reconcile tooling, pin Node and pnpm, generate Worker types, format separately, enable strict checks, unify CI, harden releases and group monthly Dependabot updates.
 - [x] 3. Behavioral correctness. Reconcile Slack authentication, acknowledgement, retries, immutable link records, real leaderboard results, community flags, partial writes and independent feature failures.
-- [ ] 4. Testing. Preserve Jest coverage through Vitest migration, then audit fixtures, Worker integration and parser properties.
-- [ ] 5. Architecture. Separate runtime validation, Slack dispatch, transport and feature modules within one Worker.
+- [ ] 4. Testing. Preserve suite discovery and behavior through the Vitest migration. Audit test cases and fixtures, add Worker integration tests and check parser properties.
+- [ ] 5. Architecture. Split `shared/slack/events.ts` into request handling, authentication, event routing and message coordination. Move Bluesky unfurl orchestration to `bluesky-unfurl/` and keep Slack transport centralized within one Worker.
 - [ ] 6. Operations. Review storage consistency, safe native Cloudflare diagnostics and community onboarding.
 - [ ] 7. Final review. Audit correctness, test quality, complexity, performance and clean installation.
 
@@ -47,3 +47,5 @@ Restored verbose Slack delivery and link diagnostics. A signed local Worker dele
 Signed Slack fixtures reproduced unsafe retry advice after a topic write returned `internal_error` or `fatal_error`. Camille now asks the user to check the topic in both cases and when the error code is missing. The tests verify the threaded warning and that no second write follows. The full local check passed 252 tests with mocked Slack and a Worker dry run.
 
 Link history starts fresh at deployment. Only message-specific keys under `link:<url-hash>:` participate. Old URL keys expire naturally. Renamed the enabled Bluesky switch to `blueskyUnfurls` and regenerated the bindings. All 250 tests and the local check passed. A disposable copy caught a broad listing prefix, a dropped deletion marker across pages and a bypassed preview switch. The restored focused tests passed with mocked Slack.
+
+Each module keeps suites and helpers in `tests/`. Jest runs only `*.test.ts` there. The same 250 cases passed before and after the move. The Worker TypeScript project included zero test files and the test project included all 14. Oxlint rejected a direct import, a re-export and a dynamic import from Worker code in a disposable copy.

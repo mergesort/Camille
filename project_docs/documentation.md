@@ -19,7 +19,8 @@ camille-bot/
 │   │   ├── logging/      # Logging infrastructure
 │   │   ├── slack/        # Slack integration
 │   │   └── storage/      # Data persistence
-│   └── __tests__/        # Top-level tests
+│   └── lost-hours/       # Lost hours tracking
+│       └── tests/        # Each module owns its suites and test helpers
 ├── scripts/              # Development scripts
 ├── tsconfig.json         # Worker configuration for TypeScript
 ├── tsconfig.test.json    # Jest types and test sources

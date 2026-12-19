@@ -1,4 +1,4 @@
-import type { KVStore, KVStoreOptions } from '../shared/storage/kv-store';
+import type { KVStore, KVStoreOptions } from '../../shared/storage/kv-store';
 
 export function createMemoryStore(synchronizeFirstTwoWrites = false): KVStore & {
   entries: Array<[string, unknown, KVStoreOptions | undefined]>;

@@ -1,4 +1,4 @@
-import type { Features } from './config';
+import type { Features } from '../config';
 
 export const allFeatures: Features = {
   help: true,
