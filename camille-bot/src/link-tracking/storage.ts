@@ -5,8 +5,7 @@
  */
 
 import { createHash } from 'node:crypto';
-import { removeTrackingParameters } from '../shared/links/tracking-parameters';
-import { parseWebUrl } from '../shared/links/url-utils';
+import { parseHistoryUrl } from './extract-links';
 import type { KVStore } from '../shared/storage/kv-store';
 
 export const LINK_KEY_PREFIX = 'link:';
@@ -168,11 +167,11 @@ function sortableMessageId(messageId: string): string {
  */
 export function normalizeUrl(url: string): string {
   const target = url.replace(/[<>]/g, '').trim().split('|', 1)[0] ?? '';
-  const parsedUrl = parseWebUrl(target.replaceAll('&amp;', '&'));
+  const parsedUrl = parseHistoryUrl(target);
   if (!parsedUrl) return target.replace(/[.,;:!?]$/, '');
-  removeTrackingParameters(parsedUrl, 'history');
 
-  // Keep existing KV identities independent of scheme, www, fragments and a root slash.
+  // A homepage anchor can be the entire destination. Keep ignoring fragments on article links.
   const host = parsedUrl.host.replace(/^www\./, '');
+  if (parsedUrl.pathname === '/' && !parsedUrl.search) return host + parsedUrl.hash;
   return host + (parsedUrl.pathname === '/' ? '' : parsedUrl.pathname) + parsedUrl.search;
 }

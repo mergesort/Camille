@@ -12,6 +12,7 @@ Work through one phase per pull request. Verify each milestone locally, record t
 - [x] 6. Link tracking. Use the cleanup rules from [#16](https://github.com/mergesort/Camille/pull/16) when deciding whether two shares point to the same destination.
 - [x] 7. Operations. Review storage consistency, safe native Cloudflare diagnostics and community onboarding.
 - [x] 8. Final review. Audit correctness, test quality, complexity, performance and clean installation.
+- [x] 9. Quieter link replies. Skip bare domains after removing tracking parameters and skip the current discussion when looking for earlier shares (#4 and #6).
 
 ## Phase 6 — Align link history with clean links
 
@@ -124,3 +125,9 @@ A clean offline install passed the local gate and all 376 tests in both normal a
 The follow-up uses Slack history scopes and stores one marker under `link:deleted:<message-hash>`. Signed fixtures cover a deleted thread reply whose parent contains the same URL, incomplete history and invalid pagination data. A complete lookup that only returns the parent can retire the missing reply. An inconclusive lookup leaves the share eligible for a later check.
 
 The updated local gate passed 381 tests in 16 suites and the Worker dry run measured 30.38 KiB gzip. Slack history responses were mocked.
+
+### Phase 9
+
+Camille compares the channel and root timestamp before looking up a previous share in Slack. She can still point to a different conversation when the first match is in the current thread. A homepage with only tracking fields is skipped during extraction. Homepage sections such as `/#news` and `/#faq` now have separate keys. The old entries expire within a week.
+
+Six regression cases failed on b14a29d. The full gate passed 388 tests and a 30.40 KiB gzipped Worker dry run. The focused suites caught seven deliberate regressions in a temporary copy and passed all 224 tests after restoration. Slack calls were mocked.

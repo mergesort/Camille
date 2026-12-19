@@ -240,9 +240,14 @@ describe('Link Tracking', () => {
     });
 
     test.each([
-      ['C12345', 'this channel'],
-      ['C99999', '<#C12345>'],
-    ])('links back to a threaded share from %s', async (channel, location) => {
+      ['a top-level post', {}, 'this channel'],
+      ['another thread', { thread_ts: '123456781.000000' }, 'this channel'],
+      [
+        'the same thread timestamp in another channel',
+        { channel: 'C99999', thread_ts: '123456780.000000' },
+        '<#C12345>',
+      ],
+    ] as const)('links back to a threaded share from %s', async (_, destination, location) => {
       const storage = createMemoryStore();
       await processMessageLinks(
         { ...original, thread_ts: '123456780.000000' },
@@ -251,7 +256,7 @@ describe('Link Tracking', () => {
         liveSource,
       );
       const result = await processMessageLinks(
-        { ...reshare, channel },
+        { ...reshare, ...destination },
         storage,
         mockLogger,
         liveSource,
@@ -262,17 +267,47 @@ describe('Link Tracking', () => {
       );
     });
 
-    test('credits the original sharer in the same thread', async () => {
+    test('skips the current thread while looking for another discussion', async () => {
       const storage = createMemoryStore();
-      const thread_ts = '123456780.000000';
-      await processMessageLinks({ ...original, thread_ts }, storage, mockLogger, liveSource);
+      await processMessageLinks(original, storage, mockLogger, liveSource);
+      const other = { ...original, channel: 'COTHER', ts: '123456788.222222' };
+      await processMessageLinks(other, storage, mockLogger, {
+        ...liveSource,
+        suppressContextResponse: true,
+      });
+      const readSource = vi.fn(async () => original.text);
       const result = await processMessageLinks(
-        { ...reshare, thread_ts },
+        { ...reshare, thread_ts: original.ts },
+        storage,
+        mockLogger,
+        { readSource },
+      );
+      expect(readSource).toHaveBeenCalledTimes(1);
+      expect(result.response).toContain('/archives/COTHER/p123456788222222');
+    });
+
+    test('matches a homepage section only with the same section', async () => {
+      const storage = createMemoryStore();
+      await processMessageLinks(
+        { ...original, text: '<https://example.org/#news>' },
         storage,
         mockLogger,
         liveSource,
       );
-      expect(result.response).toContain('previously shared in this thread by <@U54321>');
+      const different = await processMessageLinks(
+        { ...reshare, text: '<https://example.org/#faq>' },
+        storage,
+        mockLogger,
+        liveSource,
+      );
+      expect(different.response).toBeUndefined();
+      const same = await processMessageLinks(
+        { ...reshare, channel: 'COTHER', text: '<https://example.org/?utm_source=x#news>' },
+        storage,
+        mockLogger,
+        liveSource,
+      );
+      expect(same.response).toContain('p123456788111111');
     });
 
     test.each(['apple.com.example.org/docs', 'youtube.com/watch?v=dQw4w9WgXcQextra'])(
@@ -400,7 +435,12 @@ describe('Link Tracking', () => {
         { text: '<example.com:8080>', expected: [] },
         { text: '<api.service.com:9000>', expected: [] },
         { text: '<hello.app?ref=123>', expected: ['hello.app?ref=123'] },
-        { text: '<example.com?utm_source=slack>', expected: ['example.com?utm_source=slack'] },
+        { text: '<example.com?utm_source=slack>', expected: [] },
+        { text: '<https://www.youtube.com/?si=x&amp;feature=share|Home>', expected: [] },
+        {
+          text: '<https://example.com/?utm_source=a&amp;q=birds>',
+          expected: ['https://example.com/?utm_source=a&amp;q=birds'],
+        },
         { text: '<hello.app#section>', expected: ['hello.app#section'] },
         { text: '<docs.com#getting-started>', expected: ['docs.com#getting-started'] },
         { text: '<hello.app/>', expected: [] },
