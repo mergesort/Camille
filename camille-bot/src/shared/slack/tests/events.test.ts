@@ -787,14 +787,14 @@ describe('signed feature dispatch', () => {
     expect(options.storage.set).not.toHaveBeenCalled();
   });
 
-  test('cleans links without recording history or sending language guidance', async () => {
+  test('uses singular wording for duplicate links with history and language guidance off', async () => {
     await dispatchMessage(
-      { text: 'Hey guys, ' + message.text },
+      { text: `Hey guys, ${message.text} <https://x.com/user/status/1?s=20>` },
       { linkTracking: false, inclusiveLanguage: false },
     );
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(JSON.parse(fetchMock.mock.calls[0]?.[1].body).text).toBe(
-      'I removed the known tracking parameters.\n<https://x.com/user/status/1>',
+      "Here's a link with tracking parameters removed.\n<https://x.com/user/status/1>",
     );
     expect(options.storage.list).not.toHaveBeenCalled();
     expect(options.storage.get).not.toHaveBeenCalled();
@@ -862,7 +862,7 @@ describe('signed feature dispatch', () => {
     expect(JSON.parse(fetchMock.mock.calls[0]?.[1].body)).toEqual({
       channel: message.channel,
       thread_ts: message.ts,
-      text: 'I removed the known tracking parameters.\n<https://x.com/user/status/1>',
+      text: "Here's a link with tracking parameters removed.\n<https://x.com/user/status/1>",
       unfurl_links: false,
       unfurl_media: false,
     });
@@ -922,7 +922,8 @@ describe('signed feature dispatch', () => {
     const reply = JSON.parse(fetchMock.mock.calls[0]?.[1].body);
     expect(reply.thread_ts).toBe(thread_ts);
     expect(reply.text).toContain('promote inclusivity');
-    expect(reply.text.split('\n').slice(-2)).toEqual([
+    expect(reply.text.split('\n').slice(-3)).toEqual([
+      'Here are the links with tracking parameters removed.',
       '<https://x.com/user/status/1>',
       '<https://youtu.be/abc?t=30&amp;list=foo>',
     ]);

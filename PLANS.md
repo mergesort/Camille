@@ -126,6 +126,10 @@ The follow-up uses Slack history scopes and stores one marker under `link:delete
 
 The updated local gate passed 381 tests in 16 suites and the Worker dry run measured 30.38 KiB gzip. Slack history responses were mocked.
 
+### Clean link replies
+
+Camille now selects the wording after she removes duplicate links. Three signed Slack tests check the wording and final period for one link, two copies of the same link and two distinct links. With the new wording, `pnpm check` passed all 381 tests and the Worker dry run. The tests used a mock Slack API.
+
 ### Phase 9
 
 Camille compares the channel and root timestamp before looking up a previous share in Slack. She can still point to a different conversation when the first match is in the current thread. A homepage with only tracking fields is skipped during extraction. Homepage sections such as `/#news` and `/#faq` now have separate keys. The old entries expire within a week.
