@@ -32,6 +32,6 @@ These instructions extend the repository-root `AGENTS.md` for the deployable Wor
 
 ## Adding a feature
 
-Keep parsing and decisions independent of Slack and KV calls. Register the handler in the Slack dispatcher and test its response placement and failure behavior. Give each configurable feature a single switch covering help and external work. Document the default and any required bindings.
+Keep parsing and decisions independent of Slack and KV calls. Register message features in `src/shared/slack/message.ts` and new event types in `src/shared/slack/dispatch.ts`. Test response placement and failure behavior. Give each configurable feature a single switch covering help and external work. Document the default and any required bindings.
 
 Use the root verification commands and record validation in `PLANS.md`.

@@ -2,162 +2,11 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { createMemoryStore } from '../../../link-tracking/tests/test-store';
 import { hasProcessedLinkShare, storeLink } from '../../../link-tracking/storage';
 import { allFeatures } from '../../config/tests/test-features';
-import * as crypto from 'node:crypto';
-import type { Config } from '../../config/config';
-import { CloudflareLogger, type Logger } from '../../logging/logger';
+import { CloudflareLogger } from '../../logging/logger';
 import { createMockStore } from '../../storage/tests/mock-store';
 import { handleSlackEvent } from '../events';
-import { verifySlackSignature } from '../utils';
 import * as karmaModule from '../../../karma/karma';
-const SIGNING_SECRET = 'test-signing-secret';
-
-const logger: Logger = {
-  debug: vi.fn(),
-  info: vi.fn(),
-  warn: vi.fn(),
-  error: vi.fn(),
-};
-
-const storage = createMockStore();
-
-const config: Config = {
-  apiHost: 'https://example.com',
-  features: allFeatures,
-  slackCommunityId: 'T123',
-  slackSigningSecret: SIGNING_SECRET,
-};
-
-function createSignedRequest(body: string, overrides: Record<string, string> = {}): Request {
-  const timestamp = String(Math.floor(Date.now() / 1000));
-  const signature = `v0=${crypto
-    .createHmac('sha256', SIGNING_SECRET)
-    .update(`v0:${timestamp}:${body}`)
-    .digest('hex')}`;
-
-  return new Request('https://example.com/slack/events', {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      'x-slack-request-timestamp': timestamp,
-      'x-slack-signature': signature,
-      ...overrides,
-    },
-    body,
-  });
-}
-
-describe('Slack request authentication', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
-  test('rejects requests without authentication headers', async () => {
-    const request = new Request('https://example.com/slack/events', {
-      method: 'POST',
-      body: JSON.stringify({ type: 'url_verification', challenge: 'private-value' }),
-    });
-
-    const response = await handleSlackEvent(request, { config, logger, storage });
-
-    expect(response.status).toBe(401);
-  });
-
-  test('rejects requests when the signing secret is not configured', async () => {
-    const request = createSignedRequest(JSON.stringify({ type: 'url_verification' }));
-
-    const response = await handleSlackEvent(request, {
-      config: { ...config, slackSigningSecret: undefined },
-      logger,
-      storage,
-    });
-
-    expect(response.status).toBe(503);
-  });
-
-  test('rejects malformed signatures without throwing', async () => {
-    const request = createSignedRequest(JSON.stringify({ type: 'url_verification' }), {
-      'x-slack-signature': 'v0=short',
-    });
-
-    const response = await handleSlackEvent(request, { config, logger, storage });
-
-    expect(response.status).toBe(401);
-  });
-
-  test('rejects stale signatures', () => {
-    const body = '{}';
-    const timestamp = String(Math.floor(Date.now() / 1000) - 301);
-    const signature = `v0=${crypto
-      .createHmac('sha256', SIGNING_SECRET)
-      .update(`v0:${timestamp}:${body}`)
-      .digest('hex')}`;
-
-    expect(verifySlackSignature(signature, timestamp, body, SIGNING_SECRET)).toBe(false);
-  });
-
-  test('accepts a valid signed URL verification request', async () => {
-    const body = JSON.stringify({
-      type: 'url_verification',
-      challenge: 'verified-challenge',
-    });
-
-    const response = await handleSlackEvent(createSignedRequest(body), {
-      config,
-      logger,
-      storage,
-    });
-
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ challenge: 'verified-challenge' });
-  });
-
-  test('accepts a valid signed event from the configured workspace', async () => {
-    const body = JSON.stringify({
-      type: 'event_callback',
-      team_id: config.slackCommunityId,
-      event: { type: 'app_home_opened' },
-    });
-
-    const response = await handleSlackEvent(createSignedRequest(body), {
-      config,
-      logger,
-      storage,
-    });
-
-    expect(response.status).toBe(200);
-  });
-
-  test('rejects a valid signed request from another workspace', async () => {
-    const body = JSON.stringify({
-      type: 'event_callback',
-      team_id: 'T456',
-      event: { type: 'message', text: 'hello' },
-    });
-
-    const response = await handleSlackEvent(createSignedRequest(body), {
-      config,
-      logger,
-      storage,
-    });
-
-    expect(response.status).toBe(403);
-  });
-
-  test('rejects a valid signed request without a workspace', async () => {
-    const body = JSON.stringify({
-      type: 'event_callback',
-      event: { type: 'message', text: 'hello' },
-    });
-
-    const response = await handleSlackEvent(createSignedRequest(body), {
-      config,
-      logger,
-      storage,
-    });
-
-    expect(response.status).toBe(403);
-  });
-});
+import { createSignedRequest, SIGNING_SECRET } from './signed-request';
 
 describe('signed feature dispatch', () => {
   const options = {
@@ -212,6 +61,21 @@ describe('signed feature dispatch', () => {
     fetchMock.mockImplementation(async () => Response.json({ ok: true }));
   });
 
+  test.each([
+    '<@U12345678> leaderboards',
+    '<#C98765432|lost-hours> += 2',
+    '<@U34567890> += 1`example`2',
+    '<@U34567890> `example` ++',
+    'Try `<@U34567890> ++`',
+    '```\n<#C12345678|lost-hours> += 2\n```',
+    '`hi <@U12345678>` and `hey guys`',
+  ])('does not perform Slack or storage work for %s', async (text) => {
+    await postMessage({ text });
+    expect(options.storage.get).not.toHaveBeenCalled();
+    expect(options.storage.set).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   function signedEvent(event: object, headers = {}) {
     return createSignedRequest(
       JSON.stringify({ type: 'event_callback', team_id: options.config.slackCommunityId, event }),
@@ -241,11 +105,49 @@ describe('signed feature dispatch', () => {
     expect(fetchMock.mock.calls[0]?.[1].body).toContain('p1712345676000001');
   });
 
+  test.each([
+    { ts: '' },
+    { user: 42 },
+    { text: [] },
+    { channel: null },
+    { type: 'unsupported' },
+    {
+      type: 'link_shared',
+      message_ts: '',
+      links: [{ url: 'https://bsky.app/profile/did:plc:a/post/a' }],
+    },
+  ])('acknowledges an unusable event without running features (%j)', async (overrides) => {
+    await dispatchMessage(overrides);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(options.storage.list).not.toHaveBeenCalled();
+    expect(options.storage.set).not.toHaveBeenCalled();
+  });
+
   test('ignores a deletion without the original message', async () => {
     await postMessage({ subtype: 'message_deleted' });
     expect(options.storage.set).not.toHaveBeenCalled();
     expect(options.storage.get).not.toHaveBeenCalled();
     expect(options.storage.delete).not.toHaveBeenCalled();
+  });
+
+  test('honors deletions even without a Slack API token', async () => {
+    const deletion = signedEvent({
+      type: 'message',
+      channel: message.channel,
+      subtype: 'message_deleted',
+      previous_message: message,
+    });
+    const response = await handleSlackEvent(deletion, {
+      ...options,
+      config: { ...options.config, slackApiToken: undefined },
+    });
+    expect(response.status).toBe(200);
+    expect(options.storage.set).toHaveBeenCalledWith(
+      expect.stringMatching(/:0-deleted$/),
+      true,
+      expect.objectContaining({ expirationTtl: 604800 }),
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   test('deletes the original share even when the deletion has a different timestamp', async () => {
@@ -384,26 +286,17 @@ describe('signed feature dispatch', () => {
     );
   });
 
-  test('a signed challenge with an explicit foreign workspace is rejected', async () => {
-    const request = createSignedRequest(
-      JSON.stringify({ type: 'url_verification', team_id: 'TOTHER', challenge: 'challenge' }),
-    );
-    expect((await handleSlackEvent(request, options)).status).toBe(403);
+  test.each([
+    { bot_id: 'B123' },
+    { bot_profile: { id: 'B123' } },
+    { subtype: 'bot_message' },
+    { user: options.config.slackBotId },
+  ])('ignores bot messages %j', async (overrides) => {
+    await dispatchMessage(overrides);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(options.storage.get).not.toHaveBeenCalled();
+    expect(options.storage.set).not.toHaveBeenCalled();
   });
-
-  test('a signed malformed payload is a client error', async () => {
-    expect((await handleSlackEvent(createSignedRequest('{'), options)).status).toBe(400);
-  });
-
-  test.each([{ bot_id: 'B123' }, { subtype: 'bot_message' }, { user: options.config.slackBotId }])(
-    'ignores bot messages %j',
-    async (overrides) => {
-      await dispatchMessage(overrides);
-      expect(fetchMock).not.toHaveBeenCalled();
-      expect(options.storage.get).not.toHaveBeenCalled();
-      expect(options.storage.set).not.toHaveBeenCalled();
-    },
-  );
 
   test('stores the link even when the karma handler fails', async () => {
     const karma = vi.spyOn(karmaModule, 'processKarmaMessage');
@@ -459,6 +352,21 @@ describe('signed feature dispatch', () => {
     },
   );
 
+  test('reacts to a self-award even if Slack rejects the teammate’s karma reply', async () => {
+    fetchMock.mockResolvedValueOnce(Response.json({ ok: false, error: 'ratelimited' }));
+    await dispatchMessage({ text: `<@U34567890> ++ and <@${message.user}> ++` });
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      'https://slack.com/api/chat.postMessage',
+      'https://slack.com/api/reactions.add',
+    ]);
+    expect(JSON.parse(fetchMock.mock.calls[0]?.[1].body).text).toContain('<@U34567890>');
+    expect(JSON.parse(fetchMock.mock.calls[1]?.[1].body)).toEqual({
+      name: 'blob-lol',
+      timestamp: message.ts,
+      channel: message.channel,
+    });
+  });
+
   test('preserves karma reply placement', async () => {
     const text = '<@U34567890> ++';
     await dispatchMessage({ text });
@@ -469,11 +377,20 @@ describe('signed feature dispatch', () => {
     expect(replies[1].thread_ts).toBe('1700000000.123456');
   });
 
-  test('a failed wave does not prevent a threaded greeting', async () => {
+  test('a labeled bot mention gets a threaded greeting even when the wave fails', async () => {
     fetchMock.mockRejectedValueOnce(new Error('offline'));
-    await dispatchMessage({ text: 'hello <@U12345678>' });
+    await dispatchMessage({ text: 'hello <@U12345678|camille>' });
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(JSON.parse(fetchMock.mock.calls[1]?.[1].body).thread_ts).toBe(message.ts);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('https://slack.com/api/reactions.add');
+    expect(JSON.parse(fetchMock.mock.calls[0]?.[1].body)).toEqual({
+      name: 'wave',
+      channel: message.channel,
+      timestamp: message.ts,
+    });
+    expect(JSON.parse(fetchMock.mock.calls[1]?.[1].body)).toMatchObject({
+      thread_ts: message.ts,
+      text: expect.stringContaining('back at you <@' + message.user + '>'),
+    });
   });
 
   test('unfurls successful Bluesky posts even when another request fails', async () => {
@@ -498,6 +415,86 @@ describe('signed feature dispatch', () => {
     });
     const call = fetchMock.mock.calls.find(([url]) => url.includes('chat.unfurl'));
     expect(Object.keys(JSON.parse(call?.[1].body).unfurls)).toEqual([good]);
+  });
+
+  test('resolves a repeated Bluesky link once and sends the preview to the original message', async () => {
+    const url = 'https://bsky.app/profile/example.org/post/abc?ref=share';
+    fetchMock
+      .mockResolvedValueOnce(Response.json({ did: 'did:plc:example' }))
+      .mockResolvedValueOnce(
+        Response.json({
+          thread: {
+            post: {
+              author: { handle: 'example.org' },
+              record: { text: 'Hello', createdAt: '2026-01-01T00:00:00Z' },
+            },
+          },
+        }),
+      );
+    const response = await handleSlackEvent(
+      signedEvent({
+        type: 'link_shared',
+        channel: message.channel,
+        message_ts: message.ts,
+        links: [
+          null,
+          { url: 42 },
+          { url: 'https://example.org/profile/example.org/post/abc' },
+          { url: 'ftp://bsky.app/profile/example.org/post/abc' },
+          { url: 'https://someone@bsky.app/profile/example.org/post/abc' },
+          { url: 'https://bsky.app/profile/example.org/post/abc/extra' },
+          { url },
+          { url },
+        ],
+      }),
+      options,
+    );
+    expect(response.status).toBe(200);
+    expect(fetchMock.mock.calls.map(([target]) => target)).toEqual([
+      'https://public.api.bsky.app/xrpc/com.atproto.identity.resolveHandle?handle=example.org',
+      'https://public.api.bsky.app/xrpc/app.bsky.feed.getPostThread?uri=at%3A%2F%2Fdid%3Aplc%3Aexample%2Fapp.bsky.feed.post%2Fabc&depth=0',
+      'https://slack.com/api/chat.unfurl',
+    ]);
+    expect(JSON.parse(fetchMock.mock.calls[2]?.[1].body)).toEqual({
+      channel: message.channel,
+      ts: message.ts,
+      unfurls: {
+        [url]: expect.objectContaining({
+          author_name: '@example.org',
+          text: 'Hello\n\n<' + url + '|View on Bluesky>',
+        }),
+      },
+    });
+  });
+
+  test.each([
+    { kind: 'missing DID', profile: 'example.org', data: {} },
+    {
+      kind: 'blocked post',
+      profile: 'did:plc:a',
+      data: { thread: { $type: 'app.bsky.feed.defs#blockedPost' } },
+    },
+    {
+      kind: 'invalid text',
+      profile: 'did:plc:a',
+      data: {
+        thread: {
+          post: {
+            author: { handle: 'example.org' },
+            record: { text: 42, createdAt: '2026-01-01T00:00:00Z' },
+          },
+        },
+      },
+    },
+  ])('skips a Bluesky preview with $kind', async ({ profile, data }) => {
+    fetchMock.mockResolvedValueOnce(Response.json(data));
+    await dispatchMessage({
+      type: 'link_shared',
+      message_ts: message.ts,
+      links: [{ url: 'https://bsky.app/profile/' + profile + '/post/abc' }],
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0]?.[0]).toMatch(/^https:\/\/public\.api\.bsky\.app\//);
   });
 
   test.each([true, false])('finds a prior clean share with cleanLinks=%s', async (cleanLinks) => {

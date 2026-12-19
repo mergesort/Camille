@@ -20,80 +20,29 @@ describe('Auto-Responder Module', () => {
     vi.clearAllMocks();
   });
 
-  describe('processMessageForAutoResponse', () => {
-    test('should detect "hey guys" phrase', async () => {
-      const result = await processMessageForAutoResponse(
-        'hey guys, how is everyone doing?',
-        'USER1',
-        mockLogger,
-        allFeatures,
-      );
-
-      expect(result.shouldRespond).toBe(true);
-      expect(result.response).toContain('promote inclusivity');
-      expect(result.response).toContain('alternative to guys');
-      expect(mockLogger.info).toHaveBeenCalled();
-    });
-
-    test('should detect "you guys" phrase', async () => {
-      const result = await processMessageForAutoResponse(
-        'what do you guys think about this feature?',
-        'USER1',
-        mockLogger,
-        allFeatures,
-      );
-
-      expect(result.shouldRespond).toBe(true);
-      expect(result.response).toContain('promote inclusivity');
-    });
-
-    test('should detect "thanks guys" phrase', async () => {
-      const result = await processMessageForAutoResponse(
-        'thanks guys for your help!',
-        'USER1',
-        mockLogger,
-        allFeatures,
-      );
-
-      expect(result.shouldRespond).toBe(true);
-      expect(result.response).toContain('promote inclusivity');
-    });
-
-    test('should detect "hi guys" phrase', async () => {
-      const result = await processMessageForAutoResponse(
-        'hi guys, welcome to the channel',
-        'USER1',
-        mockLogger,
-        allFeatures,
-      );
-
-      expect(result.shouldRespond).toBe(true);
-      expect(result.response).toContain('promote inclusivity');
-    });
-
-    test('should include links in response', async () => {
-      const result = await processMessageForAutoResponse(
-        'hey guys, what do you think about this?',
-        'USER1',
-        mockLogger,
-        allFeatures,
-      );
-
-      expect(result.shouldRespond).toBe(true);
-      expect(result.response).toContain('https://iosfolks.com/hey-guys');
-      expect(result.response).toContain('https://iosfolks.com/camille');
-    });
-
-    test('should ignore messages without trigger phrases', async () => {
-      const result = await processMessageForAutoResponse(
+  test.each([
+    'hey guys, how is everyone doing?',
+    'what do you guys think about this feature?',
+    'thanks guys for your help!',
+    'hi guys, welcome to the channel',
+    'hello guys',
+    'thank you guys',
+  ])('suggests inclusive language for %s', (message) => {
+    const reply = processMessageForAutoResponse(message, 'USER1', mockLogger, allFeatures);
+    expect(reply).toContain('promote inclusivity');
+    expect(reply).toContain('alternative to guys');
+    expect(reply).toContain('https://iosfolks.com/hey-guys');
+    expect(reply).toContain('https://iosfolks.com/camille');
+    expect(mockLogger.info).toHaveBeenCalled();
+  });
+  test('ignores messages without trigger phrases', () => {
+    expect(
+      processMessageForAutoResponse(
         'hello everyone, how are you all?',
         'USER1',
         mockLogger,
         allFeatures,
-      );
-
-      expect(result.shouldRespond).toBe(false);
-      expect(result.response).toBeNull();
-    });
+      ),
+    ).toBeUndefined();
   });
 });

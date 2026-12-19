@@ -1,3 +1,4 @@
+import type { SlackMessage } from '../shared/slack/types';
 /**
  * Link Tracking
  *
@@ -47,14 +48,6 @@ export interface LinkProcessingResult {
   response?: string | undefined;
 }
 
-interface LinkMessage {
-  text: string;
-  ts: string;
-  channel: string;
-  user: string;
-  thread_ts?: string;
-}
-
 interface LinkProcessingOptions {
   suppressContextResponse?: boolean;
 }
@@ -65,7 +58,7 @@ const activeMessageProcessing = new Map<string, Promise<LinkProcessingResult>>()
  * Process message for links and provide context if they've been shared before
  */
 export async function processMessageLinks(
-  message: LinkMessage,
+  message: SlackMessage,
   storage: KVStore,
   logger: Logger,
   options: LinkProcessingOptions = {},
@@ -89,7 +82,7 @@ export async function processMessageLinks(
 }
 
 async function processMessageLinksOnce(
-  message: LinkMessage,
+  message: SlackMessage,
   storage: KVStore,
   logger: Logger,
   options: LinkProcessingOptions,
@@ -178,7 +171,7 @@ async function processMessageLinksOnce(
   return { linksFound, response: [...context].join('\n') || undefined };
 }
 
-function formatLinkContext(message: LinkMessage, previous: LinkData): string | undefined {
+function formatLinkContext(message: SlackMessage, previous: LinkData): string | undefined {
   const { channelId, messageId, thread_ts, userId } = previous;
   const sameChannel = channelId === message.channel;
   if (sameChannel && messageId === message.ts) return;
@@ -197,7 +190,7 @@ function formatLinkContext(message: LinkMessage, previous: LinkData): string | u
 }
 
 export async function processMessageDeletion(
-  message: Pick<LinkMessage, 'channel' | 'text' | 'ts'>,
+  message: Pick<SlackMessage, 'channel' | 'text' | 'ts'>,
   storage: KVStore,
   logger: Logger,
 ): Promise<void> {

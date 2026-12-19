@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, test, vi, type Mocked } from 'vitest';
+import * as fc from 'fast-check';
+import { parseKarmaOperations } from '../commands';
 import { allFeatures } from '../../shared/config/tests/test-features';
 
 import type { Logger } from '../../shared/logging/logger';
@@ -48,6 +50,40 @@ describe('Karma Module', () => {
   });
 
   describe('Karma Operators', () => {
+    test('a malformed amount never masks a valid award for the same recipient', async () => {
+      const digits = fc.nat({ max: 999 });
+      await fc.assert(
+        fc.property(
+          digits,
+          digits,
+          digits,
+          fc.constantFrom('+=', '-='),
+          fc.boolean(),
+          (a, b, c, op, labeled) => {
+            const target = labeled ? '<@U67890|alex>' : '<@U67890>';
+            const message = `${target} ${op} ${a}.${b}.${c} and <@U67890> -= 3!`;
+            expect(parseKarmaOperations(message, SENDER_USER_ID).operations).toEqual([
+              { targetUserId: TARGET_USER_ID, change: -3 },
+            ]);
+          },
+        ),
+      );
+    });
+
+    test.each(['+= 1.2.3', '-= 2.6.7', '+= 1,2', '-= 3e2', '+= 2abc'])(
+      'ignores malformed amounts in %s',
+      async (operation) => {
+        const result = await processKarmaMessage(
+          `<@${TARGET_USER_ID}> ${operation}`,
+          SENDER_USER_ID,
+          mockStorage,
+          mockLogger,
+        );
+        expect(result.response).toBeUndefined();
+        expect(mockStorage.set).not.toHaveBeenCalled();
+      },
+    );
+
     test.each([
       ['++', 6],
       ['--', 4],
@@ -61,6 +97,7 @@ describe('Karma Module', () => {
       ['-= 2.6', 3],
       ['+= 5.0', 10],
       ['+= 2.9', 7],
+      ['+= 1.99999999999999999', 6],
     ])('applies %s to a score of 5 and reports %i', async (operator, points) => {
       const result = await processKarmaMessage(
         `<@${TARGET_USER_ID}> ${operator}`,
@@ -78,6 +115,24 @@ describe('Karma Module', () => {
   });
 
   describe('Special Cases', () => {
+    test('awards a teammate mentioned before a self-award and flags the self-award', async () => {
+      const result = await processKarmaMessage(
+        `<@${TARGET_USER_ID}> ++ and <@${SENDER_USER_ID}> ++`,
+        SENDER_USER_ID,
+        mockStorage,
+        mockLogger,
+      );
+      expect(result.selfKarmaAttempt).toBe(true);
+      expect(mockStorage.set).toHaveBeenCalledWith(
+        `karma:${TARGET_USER_ID}`,
+        expect.objectContaining({ points: 6 }),
+      );
+      expect(mockStorage.set).not.toHaveBeenCalledWith(
+        `karma:${SENDER_USER_ID}`,
+        expect.anything(),
+      );
+    });
+
     test('should detect self-karma attempts', async () => {
       const message = `<@${SENDER_USER_ID}> ++`;
 
@@ -358,6 +413,18 @@ describe('Karma Module', () => {
       );
 
       expect(result.response).toContain(`<@${target}> has ${points} karma points`);
+      expect(mockStorage.set).not.toHaveBeenCalled();
+    });
+
+    test('a score query followed by an operator stays read-only', async () => {
+      const result = await processKarmaMessage(
+        '<@BOT123> karma <@U67890|alex> ++',
+        SENDER_USER_ID,
+        mockStorage,
+        mockLogger,
+        mockConfig,
+      );
+      expect(result.response).toContain('<@U67890> has 5 karma points');
       expect(mockStorage.set).not.toHaveBeenCalled();
     });
 

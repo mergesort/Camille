@@ -10,6 +10,7 @@ import {
   SlackRejection,
   MissingScopeError,
   getSlackChannelInfo,
+  getSlackUserName,
   sendSlackEphemeralMessage,
   sendSlackMessage,
   updateSlackChannelTopic,
@@ -19,6 +20,13 @@ import {
 const mockFetch = vi.fn<typeof fetch>();
 beforeEach(() => {
   vi.stubGlobal('fetch', mockFetch);
+});
+
+test('uses the Slack username when the display name is malformed', async () => {
+  mockFetch.mockResolvedValueOnce(
+    Response.json({ ok: true, user: { real_name: {}, name: 'alex' } }),
+  );
+  await expect(getSlackUserName('U123', 'test-token')).resolves.toBe('alex');
 });
 
 describe('Slack write responses', () => {

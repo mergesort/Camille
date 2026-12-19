@@ -1,23 +1,21 @@
-/**
- * Slack Messaging Functions
- *
- * Utilities for sending messages and reactions to Slack
- */
-
+import * as v from 'valibot';
 import { MissingScopeError } from './errors';
+
+const optionalText = v.fallback(v.optional(v.string()), undefined);
+const resultSchema = v.object({
+  ok: v.boolean(),
+  error: optionalText,
+  needed: optionalText,
+  user: v.optional(v.unknown()),
+  channel: v.optional(v.unknown()),
+});
+const userSchema = v.object({ real_name: optionalText, name: optionalText });
+const topicSchema = v.object({ topic: v.object({ value: v.string() }) });
 
 // Re-export for backwards compatibility
 export { MissingScopeError } from './errors';
 
 export class SlackRejection extends Error {}
-
-interface SlackApiResponse {
-  ok: boolean;
-  error?: string;
-  needed?: string;
-  channel?: { topic?: { value?: string } };
-  user?: { real_name?: string; name?: string };
-}
 
 async function slackRequest(
   method: string,
@@ -25,32 +23,34 @@ async function slackRequest(
   operation: string,
   scope: string,
   payload?: object,
-): Promise<SlackApiResponse> {
+) {
   const response = await fetch('https://slack.com/api/' + method, {
     headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
     ...(payload ? { method: 'POST', body: JSON.stringify(payload) } : { method: 'GET' }),
   });
   if (!response.ok) throw new Error(operation + ' failed with HTTP ' + response.status);
-  const data = await response.json<SlackApiResponse>();
-  if (data?.ok === true) return data;
-  if (data?.ok !== false || typeof data.error !== 'string' || !data.error) {
-    throw new Error('Invalid Slack response');
-  }
-  if (data.error === 'missing_scope') throw new MissingScopeError(data.needed || scope, operation);
+  const result = v.safeParse(resultSchema, await response.json());
+  if (!result.success) throw new Error('Invalid Slack response');
+  const data = result.output;
+  const { ok, error, needed } = data;
+  if (ok) return data;
+  if (!error) throw new Error('Invalid Slack response');
+  if (error === 'missing_scope') throw new MissingScopeError(needed || scope, operation);
   // Slack can report either error after applying a write, so the outcome is unknown.
-  const message = operation + ': ' + data.error;
-  if (data.error === 'internal_error' || data.error === 'fatal_error') throw new Error(message);
+  const message = operation + ': ' + error;
+  if (error === 'internal_error' || error === 'fatal_error') throw new Error(message);
   throw new SlackRejection(message);
 }
 
-export async function getSlackUser(id: string, token: string) {
+export async function getSlackUserName(id: string, token: string) {
   const data = await slackRequest(
     'users.info?user=' + encodeURIComponent(id),
     token,
     'Failed to get user info',
     'users:read',
   );
-  return data.user;
+  const result = v.safeParse(userSchema, data.user);
+  return result.success ? result.output.real_name || result.output.name : undefined;
 }
 
 /**
@@ -141,9 +141,9 @@ export async function getSlackChannelInfo(options: {
     'Failed to get channel info',
     'channels:read',
   );
-  const topic = data.channel?.topic?.value;
-  if (typeof topic !== 'string') throw new Error('Missing channel topic');
-  return { topic };
+  const result = v.safeParse(topicSchema, data.channel);
+  if (!result.success) throw new Error('Missing channel topic');
+  return { topic: result.output.topic.value };
 }
 
 /**

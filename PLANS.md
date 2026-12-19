@@ -8,7 +8,7 @@ Work through one phase per pull request. Verify each milestone locally, record t
 - [x] 2. Development infrastructure. Reconcile tooling, pin Node and pnpm, generate Worker types, format separately, enable strict checks, unify CI, harden releases and group monthly Dependabot updates.
 - [x] 3. Behavioral correctness. Reconcile Slack authentication, acknowledgement, retries, immutable link records, real leaderboard results, community flags, partial writes and independent feature failures.
 - [x] 4. Testing. Preserve suite discovery and behavior through the Vitest migration. Audit test cases and fixtures, add Worker integration tests and check parser properties.
-- [ ] 5. Architecture. Split `shared/slack/events.ts` into request handling, authentication, event routing and message coordination. Move Bluesky unfurl orchestration to `bluesky-unfurl/` and keep Slack transport centralized within one Worker.
+- [x] 5. Architecture. Split `shared/slack/events.ts` into request handling, authentication, event routing and message coordination. Move Bluesky unfurl orchestration to `bluesky-unfurl/` and keep Slack transport centralized within one Worker.
 - [x] 6. Link tracking. Use the cleanup rules from [#16](https://github.com/mergesort/Camille/pull/16) when deciding whether two shares point to the same destination.
 - [ ] 7. Operations. Review storage consistency, safe native Cloudflare diagnostics and community onboarding.
 - [ ] 8. Final review. Audit correctness, test quality, complexity, performance and clean installation.
@@ -76,3 +76,25 @@ The first CI run passed. The beta Miniflare bundled with Wrangler pinned ws 8.21
 The karma tests now use a valid Slack ID for another user, check two users’ stored scores and count writes to the target’s score separately from leaderboard updates. In a disposable copy, ignoring the bot ID, returning zero for every score and applying repeated awards each failed the intended tests. All 278 unit cases passed after restoring the implementation.
 
 Help and greetings now exercise messages addressed to a different user with a valid Slack ID. In a disposable copy, allowing any user mention to trigger each feature failed its corresponding test. All 13 help and greeting cases passed after restoring the handlers.
+
+### Phase 5
+
+Slack requests, authentication, event routing and message coordination have separate owners. The Worker still acknowledges callbacks with `waitUntil`. Bluesky owns lookup, post validation and preview formatting. Slack transport stays in `messaging.ts`. Feature switches remain explicit, with no new Worker bindings.
+
+Separated karma parsing and leaderboard presentation, link extraction, and lost-hours commands and topic formatting. Greetings, help and autoresponders return their reply directly. A regression test on the merged baseline showed that a self-award could skip a teammate mentioned earlier. Parsing each operator without sharing a regex cursor preserves the teammate’s award. The lost-hours error message now reflects the existing inclusive limit of 1000 hours.
+
+The baseline passed 282 tests. The refactor passed `pnpm check` with 313 tests across 15 files, simulated releases and a Worker dry run. In a disposable copy, tests caught seven changes affecting retries, deletion without an API token, bot filtering, repeated preview URLs, media selection, repeated karma and the singular hour in channel topics. All 310 unit cases passed after restoring the source. No live Slack, Bluesky or production operations ran.
+
+The initial CI run passed. A clean frozen install and shuffled suite passed, and 270 signed message comparisons matched main for reply payloads and KV writes with a fixed clock. The review reproduced two malformed topic totals being rewritten as valid hours. The parser now rejects misplaced commas before either Slack write. A signed karma test also checks that a rejected reply does not prevent the self-award reaction.
+
+The first lost-hours fix validated the whole amount, accepted correctly grouped thousands and used scaled integers for exact decimal addition and subtraction. Eight regression cases failed on the previous revision. The local gate passed 325 tests after the fix, including the additional negative-total case. A signed replay with mocked Slack saved 0.1, 0.3, 0 and then 1, applied 1,000 as a thousand and rejected 1.2.3 without a topic change.
+
+Karma now validates the entire operand before taking the integer part. Slack link history uses the full target before the label, including apostrophes. Seven cases reproduced the two bugs on f7b1ee6. Native URL parsing handles web addresses and Bluesky routes. The linkify-it trial failed five of 102 cases around punctuation and labels, so Camille still scans Slack text itself.
+
+The Worker uses big.js for exact hours and Valibot for Slack responses and Bluesky posts. Wrangler measured 88.14 KiB (23.05 gzip) before this pass and 108.56 KiB (28.57 gzip) afterward. In separate trials on the same baseline, big.js alone added 3.51 KiB gzip. Slack response validation brought the total to 25.20 KiB gzip with Valibot, 143.03 with Zod and 132.62 with Zod Mini.
+
+The local gate passed 333 tests across 15 files. Independent decimal arithmetic matched 6,000 comparisons. Tests caught six deliberate regressions in an isolated copy covering link truncation, karma syntax and rounding, Bluesky routes, ambiguous Slack writes and hour precision. The restored unit suite passed. The production dependency audit reported no known vulnerabilities.
+
+Slack text parsing now shares mention patterns and code handling. Karma and lost-hours commands live with their features. A labeled mention can trigger a greeting, leaderboard requests require a complete command, and examples inside code cannot change scores or totals. Link exceptions check exact hostnames and the specific YouTube video ID.
+
+Seven cases failed on 0be514f before the fixes. The local gate passed 345 tests, including generated cases for malformed karma amounts, Slack labels and URL identity. The first mutation pass missed a disabled lost-hours channel check. A test with the same label on another channel closed that gap. All seven mutations failed as expected on the second pass and the restored unit suite passed. The Worker dry run measured 108.51 KiB (28.63 gzip).

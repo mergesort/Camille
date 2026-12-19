@@ -1,6 +1,7 @@
 import { removeTrackingParameters } from '../shared/links/tracking-parameters';
 import { isBareDomainUrl, parseWebUrl } from '../shared/links/url-utils';
-import { MESSAGE_LINK_REGEX, stripSlackCode } from '../shared/regex/patterns';
+import { MESSAGE_LINK_REGEX } from '../shared/regex/patterns';
+import { stripSlackCode } from '../shared/slack/text';
 
 function cleanLink(target: string): string | null {
   if (!target.includes('?')) return null;
