@@ -124,3 +124,7 @@ A clean offline install passed the local gate and all 376 tests in both normal a
 The follow-up uses Slack history scopes and stores one marker under `link:deleted:<message-hash>`. Signed fixtures cover a deleted thread reply whose parent contains the same URL, incomplete history and invalid pagination data. A complete lookup that only returns the parent can retire the missing reply. An inconclusive lookup leaves the share eligible for a later check.
 
 The updated local gate passed 381 tests in 16 suites and the Worker dry run measured 30.38 KiB gzip. Slack history responses were mocked.
+
+### Clean link replies
+
+Camille now selects the wording after she removes duplicate links. Three signed Slack tests check the wording and final period for one link, two copies of the same link and two distinct links. With the new wording, `pnpm check` passed all 381 tests and the Worker dry run. The tests used a mock Slack API.
