@@ -26,6 +26,7 @@ function bundle() {
 
 beforeAll(() => {
   const config = unstable_readConfig({ config: 'wrangler.jsonc' });
+  if (!config.compatibility_date) throw new Error('Missing Worker compatibility date');
   worker = new Miniflare({
     cf: false,
     enableDevRegistry: false,

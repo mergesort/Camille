@@ -57,3 +57,5 @@ Vitest picked up all 250 original cases across 12 suites before the audit. Wrapp
 The bundled Worker runs locally in Miniflare with temporary KV and intercepted outbound requests. Signed fixtures exercise challenges, changed bytes, workspace checks and link persistence. Fast-check covers query fields and the earliest remaining share after retries and deletions.
 
 A clean export passed a frozen offline install and `pnpm check`. All 280 tests across 13 files also passed in shuffled order. Disabling the duplicate-user guard and ignoring deletion markers in a disposable copy failed both targeted tests. No live Slack calls or deployment.
+
+The first CI run passed. The beta Miniflare bundled with Wrangler pinned ws 8.21.0. Updated Wrangler and Miniflare together to use the stable runtime and regenerated its declarations. The binding hash and compatibility date stayed the same. The local check passed, the release flags were present in CLI help and pnpm audit reported no known vulnerabilities.
