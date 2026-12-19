@@ -31,75 +31,34 @@ describe('Greetings Module', () => {
     vi.clearAllMocks();
   });
 
-  describe('processGreeting', () => {
-    test('should recognize a direct greeting to the bot', async () => {
-      const result = await processGreeting('hi <@U12345678>', 'USER1', mockLogger, mockConfig);
-
-      expect(result.isGreeting).toBe(true);
-      expect(result.response).toMatch(/back at you <@USER1>/);
-      expect(result.shouldAddReaction).toBe(true);
-      expect(mockLogger.info).toHaveBeenCalled();
-    });
-
-    test('should recognize a greeting with the bot mentioned', async () => {
-      const result = await processGreeting(
-        'hello there <@U12345678>, how are you?',
-        'USER1',
-        mockLogger,
-        mockConfig,
-      );
-
-      expect(result.isGreeting).toBe(true);
-      expect(result.response).toMatch(/back at you <@USER1>/);
-      expect(result.shouldAddReaction).toBe(true);
-    });
-
-    test.each(['hello everyone', 'hi <@U98765432>'])(
-      'ignores greetings without a bot mention in %s',
-      async (message) => {
-        const result = await processGreeting(message, 'USER1', mockLogger, mockConfig);
-
-        expect(result.isGreeting).toBe(false);
-        expect(result.response).toBeNull();
-        expect(result.shouldAddReaction).toBe(false);
-      },
+  test.each([
+    'hi',
+    'hello',
+    'hey',
+    'howdy',
+    'gday',
+    "g'day",
+    'yo',
+    'sup',
+    'heya',
+    'hola',
+    'bonjour',
+    'greetings',
+    'hello there',
+  ])('greets the sender of %s', (word) => {
+    const reply = processGreeting(
+      word + ' <@U12345678>, how are you?',
+      'USER1',
+      mockLogger,
+      mockConfig,
     );
-
-    test('should ignore messages to the bot without greetings', async () => {
-      const result = await processGreeting(
-        '<@U12345678> what is the karma for <@USER2>?',
-        'USER1',
-        mockLogger,
-        mockConfig,
-      );
-
-      expect(result.isGreeting).toBe(false);
-      expect(result.response).toBeNull();
-      expect(result.shouldAddReaction).toBe(false);
-    });
-
-    test('should recognize different greeting words', async () => {
-      const greetings = [
-        'hi <@U12345678>',
-        'hello <@U12345678>',
-        'hey <@U12345678>',
-        'howdy <@U12345678>',
-        'gday <@U12345678>',
-        "g'day <@U12345678>",
-        'yo <@U12345678>',
-        'sup <@U12345678>',
-        'heya <@U12345678>',
-        'hola <@U12345678>',
-        'bonjour <@U12345678>',
-      ];
-
-      for (const greeting of greetings) {
-        const result = await processGreeting(greeting, 'USER1', mockLogger, mockConfig);
-
-        expect(result.isGreeting).toBe(true);
-        expect(result.response).toMatch(/back at you <@USER1>/);
-        expect(result.shouldAddReaction).toBe(true);
-      }
-    });
+    expect(reply).toMatch(/back at you <@USER1>/);
+    expect(mockLogger.info).toHaveBeenCalled();
   });
+  test.each(['hello everyone', 'hi <@U98765432>', '<@U12345678> what is the karma for <@USER2>?'])(
+    'ignores %s',
+    (message) => {
+      expect(processGreeting(message, 'USER1', mockLogger, mockConfig)).toBeUndefined();
+    },
+  );
 });

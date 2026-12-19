@@ -24,54 +24,51 @@ describe('Help Module', () => {
       lostHoursChannelId: 'C123',
     } satisfies Config;
 
-    test('should detect "@camille help" command', async () => {
+    test('should detect "@camille help" command', () => {
       const message = '<@U12345|camille> help';
 
-      const result = await processHelpCommand(message, mockLogger, emptyConfig);
+      const result = processHelpCommand(message, mockLogger, emptyConfig);
 
-      expect(result.response).toBeDefined();
-      expect(result.response).toContain('Available Commands');
-      expect(result.response).toContain('Karma System');
+      expect(result).toContain('Available Commands');
+      expect(result).toContain('Karma System');
     });
 
-    test('should not detect standalone "help" command', async () => {
+    test('should not detect standalone "help" command', () => {
       const message = 'help';
 
-      const result = await processHelpCommand(message, mockLogger, emptyConfig);
+      const result = processHelpCommand(message, mockLogger, emptyConfig);
 
-      expect(result.response).toBeUndefined();
+      expect(result).toBeUndefined();
     });
 
-    test('should not detect help command within other text', async () => {
+    test('should not detect help command within other text', () => {
       const message = 'I need help with something';
 
-      const result = await processHelpCommand(message, mockLogger, emptyConfig);
+      const result = processHelpCommand(message, mockLogger, emptyConfig);
 
-      expect(result.response).toBeUndefined();
+      expect(result).toBeUndefined();
     });
 
-    test('should include all command categories in help message', async () => {
+    test('should include all command categories in help message', () => {
       const message = '<@U12345|camille> help';
 
-      const result = await processHelpCommand(message, mockLogger, emptyConfig);
+      const result = processHelpCommand(message, mockLogger, emptyConfig);
 
-      expect(result.response).toBeDefined();
-      expect(result.response).toContain('Karma System');
-      expect(result.response).toContain('Help');
-      expect(result.response).toContain('Tips');
+      expect(result).toContain('Karma System');
+      expect(result).toContain('Help');
+      expect(result).toContain('Tips');
     });
 
-    test('help message should include karma commands', async () => {
+    test('help message should include karma commands', () => {
       const message = '<@U12345|camille> help';
 
-      const result = await processHelpCommand(message, mockLogger, emptyConfig);
+      const result = processHelpCommand(message, mockLogger, emptyConfig);
 
-      expect(result.response).toBeDefined();
-      expect(result.response).toContain('@username++');
-      expect(result.response).toContain('@username--');
-      expect(result.response).toContain('@username+= N');
-      expect(result.response).toContain('@username-= N');
-      expect(result.response).toContain('karma @username');
+      expect(result).toContain('@username++');
+      expect(result).toContain('@username--');
+      expect(result).toContain('@username+= N');
+      expect(result).toContain('@username-= N');
+      expect(result).toContain('karma @username');
     });
   });
 
@@ -84,22 +81,21 @@ describe('Help Module', () => {
       apiHost: 'https://example.com',
     };
 
-    test('should process help command directed at the bot', async () => {
+    test('should process help command directed at the bot', () => {
       const message = '<@BOT123|camille> help';
 
-      const result = await processHelpCommand(message, mockLogger, mockConfig);
+      const result = processHelpCommand(message, mockLogger, mockConfig);
 
-      expect(result.response).toBeDefined();
-      expect(result.response).toContain('Available Commands');
+      expect(result).toContain('Available Commands');
     });
 
-    test('should ignore help command directed at other users', async () => {
+    test('should ignore help command directed at other users', () => {
       const message = '<@U98765432|user> help';
 
-      const result = await processHelpCommand(message, mockLogger, mockConfig);
+      const result = processHelpCommand(message, mockLogger, mockConfig);
 
       // No response since command is not directed at our bot
-      expect(result.response).toBeUndefined();
+      expect(result).toBeUndefined();
     });
   });
 });

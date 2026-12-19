@@ -10,11 +10,11 @@ import type { Config } from '../shared/config/config';
 /**
  * Process a message for help command
  */
-export async function processHelpCommand(
+export function processHelpCommand(
   message: string,
   logger: Logger,
   config: Config,
-): Promise<{ response?: string }> {
+): string | undefined {
   logger.debug('Checking for help command');
 
   const helpCommandRegex = config.slackBotId
@@ -27,15 +27,13 @@ export async function processHelpCommand(
 
   // Check if this is a help command directed at our bot
   if (!helpCommandRegex.test(message)) {
-    return {};
+    return;
   }
 
   logger.info('Help command detected');
 
   // Return the help message
-  return {
-    response: formatHelpMessage(config),
-  };
+  return formatHelpMessage(config);
 }
 
 function formatHelpMessage({ features, lostHoursChannelId }: Config): string {
