@@ -78,7 +78,8 @@ Tracks shared links and provides context when links are reshared:
 - Provides cross-channel link notifications. Exceptions match exact hostnames or a specific YouTube video ID. Other sites with similar names still get notifications.
 - Creates proper Slack permalinks to original messages
 - Handles message deletions to clean up stale link references
-- Thread-aware link tracking
+- Skips homepages that have only tracking parameters. A search query or a section like `/#support` still counts as a destination.
+- Skips the parent and other replies in the current thread when looking for a discussion. A link shared in another thread or channel can still get a reply.
 
 ### Autoresponders & Auto-moderation
 Provides automatic responses and content moderation for common messages and patterns:

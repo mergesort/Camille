@@ -83,6 +83,51 @@ describe('signed feature dispatch', () => {
     );
   }
 
+  test.each([
+    ['parent', undefined],
+    ['sibling reply', '1712345600.000001'],
+  ] as const)(
+    'a repeat of the %s stays in history without a Slack lookup or reply',
+    async (_, thread_ts) => {
+      const handler = { ...options, storage: createMemoryStore() };
+      const first = { ...message, thread_ts, text: '<https://example.org/quiz?utm_source=test>' };
+      await handleSlackEvent(signedEvent(first), handler);
+      const reply = {
+        ...message,
+        ts: '1712345679.000001',
+        thread_ts: thread_ts ?? first.ts,
+        text: '<https://example.org/quiz|Quiz>',
+      };
+      await handleSlackEvent(signedEvent(reply), handler);
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(handler.storage.entries).toHaveLength(2);
+    },
+  );
+
+  test('a mixed reply only points to the link discussed elsewhere', async () => {
+    const handler = { ...options, storage: createMemoryStore() };
+    const parent = { ...message, text: '<https://example.org/quiz>' };
+    const other = { ...message, channel: 'COTHER', text: '<https://example.org/?q=birds>' };
+    await handleSlackEvent(signedEvent(parent), handler);
+    await handleSlackEvent(signedEvent(other), handler);
+    fetchMock.mockResolvedValueOnce(Response.json({ ok: true, messages: [other] }));
+    await handleSlackEvent(
+      signedEvent({
+        ...message,
+        ts: '1712345679.000001',
+        thread_ts: parent.ts,
+        text: [parent.text, '<https://example.org/?utm_source=x>', other.text].join(' '),
+      }),
+      handler,
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(fetchMock.mock.calls[1]?.[1].body)).toMatchObject({
+      thread_ts: parent.ts,
+      text: expect.stringContaining('/archives/COTHER/p1712345678123456'),
+    });
+    expect(handler.storage.entries).toHaveLength(4);
+  });
+
   test('a signed retry records a missed share without repeating link context', async () => {
     const history = createMemoryStore();
     const url = 'https://example.org/docs';

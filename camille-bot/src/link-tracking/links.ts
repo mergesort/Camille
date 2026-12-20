@@ -200,12 +200,8 @@ function sourceVerifier(
 }
 
 function formatLinkContext(message: SlackMessage, previous: LinkData): string {
-  const { channelId, messageId, thread_ts, userId } = previous;
+  const { channelId, messageId, thread_ts } = previous;
   const sameChannel = channelId === message.channel;
-  if (sameChannel && thread_ts && thread_ts === message.thread_ts) {
-    return `:camille-hi-there: That link was previously shared in this thread by <@${userId}>`;
-  }
-
   let reference = '';
   if (channelId && messageId) {
     const permalink = `https://slack.com/archives/${channelId}/p${messageId.replace('.', '')}`;

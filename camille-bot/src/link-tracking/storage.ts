@@ -5,8 +5,7 @@
  */
 
 import { createHash } from 'node:crypto';
-import { removeTrackingParameters } from '../shared/links/tracking-parameters';
-import { parseWebUrl } from '../shared/links/url-utils';
+import { parseHistoryUrl } from './extract-links';
 import type { KVStore } from '../shared/storage/kv-store';
 
 export const LINK_KEY_PREFIX = 'link:';
@@ -85,15 +84,15 @@ export async function getLinkData(
   url: string,
   storage: KVStore,
   context?: {
-    current: { channel: string; ts: string };
+    current: { channel: string; ts: string; thread_ts?: string };
     accept: (share: LinkData) => Promise<boolean>;
   },
 ): Promise<LinkData | null> {
   const normalizedUrl = normalizeUrl(url);
   const prefix = linkEntryPrefix(normalizedUrl);
+  const current = context?.current;
   const currentKey =
-    context &&
-    linkEntryKey(normalizedUrl, context.current.channel, context.current.ts, SHARE_SUFFIX);
+    current && linkEntryKey(normalizedUrl, current.channel, current.ts, SHARE_SUFFIX);
   const deletedEntries = new Set<string>();
   let cursor: string | undefined;
 
@@ -113,9 +112,15 @@ export async function getLinkData(
       if (key === currentKey || !key.endsWith(SHARE_SUFFIX)) continue;
       if (deletedEntries.has(key.slice(0, -SHARE_SUFFIX.length))) continue;
       const share = await storage.get<LinkData>(key);
+      if (typeof share?.channelId !== 'string' || typeof share.messageId !== 'string') continue;
+      if (
+        current &&
+        share.channelId === current.channel &&
+        (share.thread_ts ?? share.messageId) === (current.thread_ts ?? current.ts)
+      )
+        continue;
       // Older hashes could group unrelated search terms or playback times.
-      if (typeof share?.url !== 'string' || normalizeUrl(share.url) !== normalizedUrl) continue;
-      if (typeof share.channelId !== 'string' || typeof share.messageId !== 'string') continue;
+      if (typeof share.url !== 'string' || normalizeUrl(share.url) !== normalizedUrl) continue;
       if (await storage.get<boolean>(deletionKey(share.channelId, share.messageId))) continue;
       if (!context || (await context.accept(share))) return share;
     }
@@ -168,11 +173,11 @@ function sortableMessageId(messageId: string): string {
  */
 export function normalizeUrl(url: string): string {
   const target = url.replace(/[<>]/g, '').trim().split('|', 1)[0] ?? '';
-  const parsedUrl = parseWebUrl(target.replaceAll('&amp;', '&'));
+  const parsedUrl = parseHistoryUrl(target);
   if (!parsedUrl) return target.replace(/[.,;:!?]$/, '');
-  removeTrackingParameters(parsedUrl, 'history');
 
-  // Keep existing KV identities independent of scheme, www, fragments and a root slash.
+  // A homepage anchor can be the entire destination. Keep ignoring fragments on article links.
   const host = parsedUrl.host.replace(/^www\./, '');
+  if (parsedUrl.pathname === '/' && !parsedUrl.search) return host + parsedUrl.hash;
   return host + (parsedUrl.pathname === '/' ? '' : parsedUrl.pathname) + parsedUrl.search;
 }
