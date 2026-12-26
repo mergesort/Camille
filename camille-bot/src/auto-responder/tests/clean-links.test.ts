@@ -19,8 +19,8 @@ describe('cleanSharedLinks', () => {
   });
 
   test.each([
-    ['x.com/user/status/123?a=abc&s=46&t=token', 'x.com/user/status/123'],
-    ['www.x.com/user/status/1?UTM_SOURCE=app&twclid=abc', 'www.x.com/user/status/1'],
+    ['x.com/user?a=abc&s=46&t=token', 'x.com/user'],
+    ['www.x.com/user?UTM_SOURCE=app&twclid=abc', 'www.x.com/user'],
     ['twitter.com/search?q=swift&ref_src=share&ref_url=abc', 'twitter.com/search?q=swift'],
     ['mobile.twitter.com/user?s=20&lang=en', 'mobile.twitter.com/user?lang=en'],
     ['fxtwitter.com/u/status/42?t=token', 'fxtwitter.com/u/status/42'],
@@ -42,6 +42,18 @@ describe('cleanSharedLinks', () => {
     ['linkedin.com/posts/abc?trackingId=123&trk=feed', 'linkedin.com/posts/abc'],
     ['www.tiktok.com/@user/video/42?_r=1&_t=abc', 'www.tiktok.com/@user/video/42'],
   ])('removes only the trackers from %s', (input, expected) => {
+    expect(cleanSharedLinks(`https://${input}`)).toEqual([`https://${expected}`]);
+    expect(cleanSharedLinks(`https://${expected}`)).toEqual([]);
+  });
+
+  test.each([
+    ['x.com/user/status/123?WB=abc&s=46', 'x.com/user/status/123'],
+    ['x.com/i/web/status/123?AN=abc&lang=en', 'x.com/i/web/status/123'],
+    ['twitter.com/user/status/123/video/1?t=45&Dk=abc', 'twitter.com/user/status/123/video/1'],
+    ['x.com/user/article/123?M5=abc#part', 'x.com/user/article/123#part'],
+    ['vxtwitter.com/user/status/123?5F=abc', 'vxtwitter.com/user/status/123'],
+    ['x.com/user/status/123?%=oops', 'x.com/user/status/123'],
+  ])('removes the whole query from the X post %s', (input, expected) => {
     expect(cleanSharedLinks(`https://${input}`)).toEqual([`https://${expected}`]);
     expect(cleanSharedLinks(`https://${expected}`)).toEqual([]);
   });
@@ -102,6 +114,9 @@ describe('cleanSharedLinks', () => {
     '<https://x.com/i/redirect?t=abc&s=20>',
     'https://x.com/u#fragment?a=abc',
     'https://x.com/u?data=1&si=token',
+    'https://x.com/search?q=status/123&f=live',
+    'https://x.com/user/status/abc?WB=abc',
+    'https://example.com/user/status/123?WB=abc',
     'https://youtube.com/watch?v=abc&t=25&a=keep',
     'https://instagram.com/p/abc/?img_index=3',
     'https://example.com/path?a=1&igsh=2&utm_source=x',

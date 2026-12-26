@@ -15,6 +15,9 @@ const SERVICES = [
     params: ['a', 's', 't', 'cxt', 'ref_src', 'ref_url'],
     // X needs the query string to resolve these redirects.
     skipPath: '/i/redirect',
+    // X adds a sharing code to post links under names that keep changing, such as
+    // WB or 2N. The path already identifies the post, so drop the whole query.
+    dropQuery: /^\/(?:i\/web|\w+)\/(?:status|article)\/\d+(?:\/|$)/,
   },
   {
     hosts: ['instagram.com', 'm.instagram.com'],
@@ -52,6 +55,10 @@ export function removeTrackingParameters(url: URL, purpose: 'reply' | 'history')
   const host = url.hostname.replace(/^www\./, '');
   const service = url.port ? undefined : SERVICES.find(({ hosts }) => hosts.includes(host));
   if (service?.skipPath === url.pathname || (!service && purpose === 'reply')) return false;
+  if (service?.dropQuery?.test(url.pathname)) {
+    url.search = '';
+    return true;
+  }
 
   // Keep the original encoding, order, repeated keys and flags.
   const fields = url.search.slice(1).split('&');
