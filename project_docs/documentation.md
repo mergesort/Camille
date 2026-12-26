@@ -114,6 +114,7 @@ On these services, Camille also removes `utm_*` parameters and known click IDs s
 She keeps the original site, the path, and other parameters.
 For example, `https://youtu.be/abc?si=xyz&t=45` becomes `https://youtu.be/abc?t=45`.
 The video still starts at 45 seconds.
+Links to posts and articles on the X and Twitter sites lose every parameter, because X keeps renaming the one that holds its sharing code.
 
 Link history uses the same rules even when `cleanLinks` is off. Sharing either version of that link points to the same discussion. A link to the same video at `t=90` starts a separate history. Links to different nonstandard ports also stay separate. Camille keeps the original Slack target in the share record and only tracks links Slack wraps in angle brackets.
 

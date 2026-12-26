@@ -37,6 +37,8 @@ describe('Link Tracking Storage', () => {
         'mail.example.com/search?s=a&t=2&si=keep',
       ],
       ['https://x.com/u/status/1?a=abc&s=46&t=xyz', 'x.com/u/status/1'],
+      ['<https://x.com/u/status/1?WB=abc&amp;s=46>', 'x.com/u/status/1'],
+      ['https://x.com/search?q=swift&WB=abc', 'x.com/search?q=swift&WB=abc'],
       [
         'https://x.com/i/redirect?s=46&t=xyz&utm_source=x',
         'x.com/i/redirect?s=46&t=xyz&utm_source=x',
